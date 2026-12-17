@@ -58,9 +58,9 @@ Then run `wsl --shutdown` and restart Docker Desktop. Check: `docker run --rm he
 - [x] 0.1c CODING_STANDARDS.md, context map in AGENTS.md, Playwright MCP in `.mcp.json`
 - [x] 0.3 uv workspace (Python 3.12), 4 service packages, ruff + mypy + pytest, `tasks.ps1`
 - [x] 0.2 WSL2 + Docker Desktop + Ollama + GitHub CLI installed; `.wslconfig` memory cap created
-- [x] 0.2a Docker Desktop started; engine responds and compose stack runs
-- [ ] 0.2b `ollama pull qwen3-embedding:0.6b` and `ollama pull qwen3:4b`
+- [x] 0.2a Docker Desktop started; engine responds and compose stack runs; `hello-world` verified
+- [x] 0.2b `ollama pull qwen3-embedding:0.6b` and `ollama pull qwen3:4b`
 - [x] 0.4 docker-compose with Postgres + Qdrant healthy; `scripts/check_health.py` passes
-- [ ] 0.5 `scripts/smoke_llm.py` gets a GPT-6 Luna reply and an Ollama embedding (code + tests done; embedding verified, chat waits for OpenRouter key)
+- [x] 0.5 `scripts/smoke_llm.py` gets a GPT-6 Luna reply and an Ollama embedding (verified 2026-12-17: reply in 2.0 s, 1024-dim embedding)
 - [ ] 0.6 Playwright MCP connects in Claude Code (`/mcp` shows it)
 - [x] 0.7 First commit pushed to GitHub
