@@ -1,8 +1,8 @@
 # STATUS — IncidentPilot AI
 
 **Current phase:** Phase 0 — Foundation
-**Next task:** Owner restarts Claude Code and approve Playwright MCP (0.6).
-**Blockers:** none except 0.6 (Playwright MCP approval).
+**Next task:** Phase 1 — Demo financial app (`docs/prompts/PHASE_01_DEMO_APP.md`). Awaiting owner go-ahead.
+**Blockers:** none.
 
 Detailed per-task checklists and success criteria live at the bottom of each `docs/prompts/PHASE_*.md` file.
 
@@ -18,7 +18,7 @@ Detailed per-task checklists and success criteria live at the bottom of each `do
 - [x] OpenRouter key in `.env`
 
 ## Phase checklist
-- [ ] **Phase 0 — Foundation** (1–2 days) · `PHASE_00_FOUNDATION.md` — 9 of 10 tasks done
+- [x] **Phase 0 — Foundation** (1–2 days) · `PHASE_00_FOUNDATION.md` — 10 of 10 tasks done — success criteria met
 - [ ] **Phase 1 — Demo financial app** (3 days) · `PHASE_01_DEMO_APP.md`
 - [ ] **Phase 2 — Fault injection controller** (2 days) · `PHASE_02_FAULT_INJECTION.md`
 - [ ] **Phase 3 — Dataset generator + validator** (3 days) · `PHASE_03_DATASETS.md`
@@ -35,3 +35,4 @@ Detailed per-task checklists and success criteria live at the bottom of each `do
 - 2026-12-17 — Owner installed WSL2, Docker Desktop, Ollama, gh. Created `.wslconfig` (8 GB cap). Switched local models to Qwen (`qwen3-embedding:0.6b`, fallback `qwen3:4b`); decision 11.
 - 2026-12-17 — 0.4 done: `infra/docker-compose.yml` (Postgres 16 + Qdrant, health checks, mem limits), init script, `scripts/check_health.py` passes. 0.5 code: `llm.py` + mocked tests + `scripts/smoke_llm.py`; Ollama embedding verified (1024 dims), chat awaits OpenRouter key. Pushed repo to GitHub (public).
 - 2026-12-17 — 0.5 done: `smoke_llm.py` gets a reply from openai/gpt-6-luna and a 1024-dim Ollama embedding. Only 0.6 (Playwright MCP) remains.
+- 2026-12-17 — 0.6 done: Playwright MCP connected in `/mcp`. Phase 0 complete.
