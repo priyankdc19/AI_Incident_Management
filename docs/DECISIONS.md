@@ -19,3 +19,6 @@ Each entry: date · decision · why · alternatives considered.
     Why: Qwen 3 supports tool calling in Ollama (Gemma 3 does not natively), and a 4B model fits beside Docker on 16 GB.
     Alternatives: `embeddinggemma`, `nomic-embed-text`; `gemma3:4b` (no native tool calling). No Ollama account needed for local models.
 12. **2026-12-17 · WSL2 capped at 8 GB RAM / 6 CPUs / 4 GB swap** via `C:\Users\<user>\.wslconfig`, leaving room for Windows and Ollama.
+13. **2026-12-17 · LangGraph orchestrates; LangChain only as thin adapters.** Agents are plain LangGraph nodes; `langchain-core` types plus ChatOpenAI (OpenRouter) and Ollama classes are used for model access and Langfuse callbacks.
+    Why: LangGraph gives typed state, Postgres checkpoints and `interrupt` for approval; LangChain agent executors hide the loop that the harness must limit and audit.
+    Alternatives: full LangChain agents (less control), custom loop (reinvents checkpoints). Current `llm.py` (httpx) stays until Phase 5, then moves behind the adapters.

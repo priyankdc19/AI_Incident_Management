@@ -20,7 +20,8 @@ evaluation with dev/validation/test datasets · regression testing · security a
 the Agentic Development Life Cycle (ADLC).
 
 ## Fixed technology stack
-- Python (uv workspace), FastAPI, Pydantic v2, LangGraph, official MCP Python SDK
+- Python (uv workspace), FastAPI, Pydantic v2, LangGraph (orchestration) with thin LangChain adapters (model/tool types only), official MCP Python SDK
+- Full list with reasons: `docs/TECH_STACK.md`
 - LLM (hybrid): OpenRouter `openai/gpt-6-luna` for agent reasoning; Ollama locally for embeddings and offline fallback
 - Qdrant (vectors), PostgreSQL (incidents, approvals, audit, checkpoints)
 - Prometheus + Alertmanager (metrics/alerts), Loki (logs), Grafana optional
@@ -47,5 +48,5 @@ with multiple databases over several Postgres containers.
 - Code is public on GitHub: write it as if it were for the owner's company — clear README, no shortcuts that would fail a security review.
 
 ## Workflow for every task
-Understand → find the smallest set of files → state the plan in 2–3 lines → implement →
+Understand → find the smallest set of files → state the plan in detail → implement →
 run tests → fix → update `STATUS.md` → report (changed files, test results, open issues).

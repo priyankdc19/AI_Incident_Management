@@ -17,6 +17,10 @@ Read before writing or reviewing code. `.\tasks.ps1 check` must pass before any 
 - Docstrings for public functions and classes: one line on *what* and *why*, not a restatement of the code.
 - No `print` in services; use the structured logger (JSON: `service`, `level`, `message`, `incident_id`/`trace_id`).
 - Configuration comes from environment variables via a Pydantic `Settings` class per service. No literals for URLs, ports, keys.
+- Keep it simple, do not overcomplicate.
+- Comments only when necessary.
+- Be concise: a short README and no emojis.
+- IMPORTANT: avoid overly defensive code. Handle exceptions only when necessary.
 
 ## Errors and safety
 - Never swallow exceptions silently. Catch specific exceptions, log with context, re-raise or return a typed error.

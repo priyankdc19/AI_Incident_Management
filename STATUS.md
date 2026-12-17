@@ -36,3 +36,4 @@ Detailed per-task checklists and success criteria live at the bottom of each `do
 - 2026-12-17 — 0.4 done: `infra/docker-compose.yml` (Postgres 16 + Qdrant, health checks, mem limits), init script, `scripts/check_health.py` passes. 0.5 code: `llm.py` + mocked tests + `scripts/smoke_llm.py`; Ollama embedding verified (1024 dims), chat awaits OpenRouter key. Pushed repo to GitHub (public).
 - 2026-12-17 — 0.5 done: `smoke_llm.py` gets a reply from openai/gpt-6-luna and a 1024-dim Ollama embedding. Only 0.6 (Playwright MCP) remains.
 - 2026-12-17 — 0.6 done: Playwright MCP connected in `/mcp`. Phase 0 complete.
+- 2026-12-17 — Docs batch for review: added TECH_STACK.md and SPEC.md, decision 13 (LangGraph + thin LangChain adapters), rewrote README and AGENTS.md, expanded all phase plans (1-8) with deliverables, design notes, tests, risks and checklists. Awaiting owner review before Phase 1.

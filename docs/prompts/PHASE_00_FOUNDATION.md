@@ -64,3 +64,10 @@ Then run `wsl --shutdown` and restart Docker Desktop. Check: `docker run --rm he
 - [x] 0.5 `scripts/smoke_llm.py` gets a GPT-6 Luna reply and an Ollama embedding (verified 2026-12-17: reply in 2.0 s, 1024-dim embedding)
 - [x] 0.6 Playwright MCP connects in Claude Code (`/mcp` shows it)
 - [x] 0.7 First commit pushed to GitHub
+
+## Retrospective (closed 2026-12-17)
+- Done: uv workspace, quality gate, Postgres + Qdrant compose stack with health checks, LLM smoke test, Playwright MCP, GitHub repo.
+- Learned: Docker progress output on stderr breaks PowerShell with `$ErrorActionPreference = "Stop"`; `tasks.ps1 up/down` now relax it.
+- Learned: write docs as UTF-8 (a cp1252 write once broke `STATUS.md` and `ruff format`).
+- Carry forward: `llm.py` uses raw httpx and moves behind LangChain adapters in Phase 5 (decision 13).
+

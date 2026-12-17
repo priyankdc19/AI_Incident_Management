@@ -2,37 +2,78 @@
 
 **Goal:** the agent can only do what it is allowed to, and nothing consequential happens without a person.
 **ADLC concepts:** harness engineering, guardrails, HITL, secure execution, failure recovery, auditability.
+**Depends on:** Phase 5 (graph, agents, API) and the Phase 4 remediation MCP server.
 
-## 6.1 Prompt — Harness
+## Deliverables
+- Harness layer wrapping every tool call.
+- Append-only audit log in Postgres.
+- Approval workflow: LangGraph `interrupt`, approval API, signed approval tokens, idempotent execution.
+- Negative test suite proving the bad paths cannot happen.
+
+## Design notes
+- **Harness checks, in order:** agent allowlist, input schema validation, step and budget limits, call with timeout,
+  retry only transient errors (max 2), output validation, audit write.
+- **Defaults:** 15 steps per incident, 10 s per call, 2 retries, token and cost budget from env.
+- **Breach behaviour:** end the run safely or escalate to a human. **IMPORTANT:** never continue silently.
+- **Audit log:** who (agent or person), what (tool or decision), arguments, result, timestamp, incident id, approval id.
+  The application DB role has INSERT and SELECT only; UPDATE and DELETE are revoked, so the log is append-only.
+- **Approval record:** bound to incident id, action, parameters and proposal version; expires (default 15 minutes).
+  Statuses: `pending`, `approved`, `rejected`, `revision_requested`, `expired`, `consumed`.
+- **Approval token:** HMAC-signed over the bound fields with `APPROVAL_SIGNING_KEY` (add to `.env.example`).
+  **IMPORTANT:** the remediation MCP server verifies the token itself, so a compromised agent cannot skip approval.
+- **Idempotency:** an idempotency key per execution; a replay returns the first result and runs nothing.
+- **Changing the proposal** (new version or parameters) invalidates any earlier approval.
+- **Endpoints:** `GET /approvals/pending`, `POST /approvals/{id}` with `approve`, `reject` or `request_revision` and a comment.
+- **Eval mode:** auto-approval exists only behind an explicit eval flag, is audited as such, and is disabled by default.
+
+## Tasks
+### 6.1 Prompt — Harness
 > Read AGENTS.md, docs/MASTER_PROMPT.md, STATUS.md and this file. Build a harness layer that wraps every
 > tool call: per-agent tool allowlists (investigation cannot execute remediation), max steps per incident
 > (default 15), per-call timeout (10s), retries (max 2, transient errors only), token/cost budget per
 > incident, input/output schema validation, and an append-only audit log in Postgres (who, what, args,
 > result, timestamp). Breaching a limit ends the run safely or escalates — never silently continues.
 
-## 6.2 Prompt — Approval workflow
+### 6.2 Prompt — Approval workflow
 > Use LangGraph `interrupt` to pause before remediation. Approval is bound to incident id + action +
 > parameters + proposal version and expires (e.g., 15 min). Changing the proposal invalidates approval.
 > Endpoints: `GET /approvals/pending`, `POST /approvals/{id}` (approve / reject / request_revision with comment).
 > The remediation MCP server verifies the approval token itself. Idempotency key prevents double execution.
 
-## 6.3 Prompt — Negative tests
+### 6.3 Prompt — Negative tests
 > Tests that must pass: no approval → no execution; expired, rejected or mismatched approval → no execution;
 > replayed approval → no second execution; tool timeout → retry then escalate; step limit → safe stop;
 > every executed action has an audit record.
+
+## Tests
+- Allowlist: investigation calling `execute_action` is blocked and audited.
+- No approval, expired, rejected, revision-requested, mismatched parameters, replayed approval: nothing executes.
+- Tampered token is refused by the remediation server.
+- Tool timeout retries twice then escalates; non-transient errors do not retry.
+- Step limit and budget limit stop the run safely.
+- The app DB role cannot UPDATE or DELETE audit rows.
+- Every executed action has exactly one audit record.
+
+## Risks
+- **Approval bypass through a side path:** only the harness-wrapped execution step may call `execute_action`; the server check is the second lock.
+- **Clock and expiry bugs:** inject the clock in tests instead of sleeping.
+- **Over-engineering:** keep the harness small and readable; one module per concern.
+- **Approver fatigue:** the approval view must show evidence, risk and diff; plan for it in Phase 8.
 
 ## Success criteria (all must be true to close the phase)
 - End-to-end live run: fault → diagnosis → approval via API → fix → verification → resolved.
 - All negative tests pass; zero unaudited actions; STATUS.md updated.
 
 ## Checklist
+- [ ] Read AGENTS.md, MASTER_PROMPT.md, STATUS.md; confirm Phase 5 is closed
 - [ ] 6.1 Tool allowlists per agent
 - [ ] 6.1b Step limit, timeouts, retries, token/cost budget
 - [ ] 6.1c Schema validation on every tool call
-- [ ] 6.1d Append-only audit log
+- [ ] 6.1d Append-only audit log (UPDATE/DELETE revoked)
 - [ ] 6.2 LangGraph interrupt before remediation
 - [ ] 6.2b Approval bound to incident + action + params + version, with expiry
-- [ ] 6.2c Approval endpoints; remediation server verifies token; idempotency key
+- [ ] 6.2c Approval endpoints; signed token; remediation server verifies it; idempotency key
+- [ ] 6.2d `APPROVAL_SIGNING_KEY` documented in `.env.example`
 - [ ] 6.3 All negative tests pass (no/expired/rejected/mismatched/replayed approval, timeout, step limit)
 - [ ] Live end-to-end run: fault → approval → fix → verified recovery
-- [ ] `.\tasks.ps1 check` passes; STATUS.md updated
+- [ ] `.\tasks.ps1 check` passes; STATUS.md updated; one-line log entry added
