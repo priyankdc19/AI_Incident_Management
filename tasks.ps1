@@ -1,0 +1,36 @@
+# Project task runner (Windows). Usage: .\tasks.ps1 <task>
+#   sync       install/update the uv environment from uv.lock
+#   lint       ruff lint
+#   format     ruff auto-format
+#   typecheck  mypy (strict)
+#   test       pytest
+#   check      lint + format check + typecheck + test (run before every commit)
+#   up / down  start / stop the Docker stack (from Phase 0.4)
+param([Parameter(Mandatory = $true)][string]$Task)
+
+$ErrorActionPreference = "Stop"
+$compose = "infra/docker-compose.yml"
+
+function Invoke-Step([string]$Label, [scriptblock]$Block) {
+    Write-Host "==> $Label" -ForegroundColor Cyan
+    & $Block
+    if ($LASTEXITCODE -ne 0) { Write-Host "FAILED: $Label" -ForegroundColor Red; exit $LASTEXITCODE }
+}
+
+switch ($Task) {
+    "sync"      { Invoke-Step "uv sync" { uv sync } }
+    "lint"      { Invoke-Step "ruff check" { uv run ruff check . } }
+    "format"    { Invoke-Step "ruff format" { uv run ruff format . } }
+    "typecheck" { Invoke-Step "mypy" { uv run mypy services } }
+    "test"      { Invoke-Step "pytest" { uv run pytest } }
+    "check" {
+        Invoke-Step "ruff check"   { uv run ruff check . }
+        Invoke-Step "ruff format"  { uv run ruff format --check . }
+        Invoke-Step "mypy"         { uv run mypy services }
+        Invoke-Step "pytest"       { uv run pytest }
+        Write-Host "All checks passed." -ForegroundColor Green
+    }
+    "up"   { Invoke-Step "docker compose up"   { docker compose -f $compose --env-file .env up -d } }
+    "down" { Invoke-Step "docker compose down" { docker compose -f $compose --env-file .env down } }
+    default { Write-Host "Unknown task '$Task'. See the header of tasks.ps1." -ForegroundColor Yellow; exit 1 }
+}

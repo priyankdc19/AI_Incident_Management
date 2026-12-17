@@ -1,0 +1,47 @@
+[project]
+name = "incidentpilot-workspace"
+version = "0.1.0"
+description = "IncidentPilot AI — agentic incident management (workspace root)"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "demo-app",
+    "fault-controller",
+    "incidentpilot",
+    "mcp-servers",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "ruff>=0.8",
+    "mypy>=1.13",
+]
+
+[tool.uv.workspace]
+members = ["services/*"]
+
+[tool.uv.sources]
+demo-app = { workspace = true }
+fault-controller = { workspace = true }
+incidentpilot = { workspace = true }
+mcp-servers = { workspace = true }
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "N", "S", "SIM", "RUF"]
+ignore = []
+
+[tool.ruff.lint.per-file-ignores]
+"**/tests/**" = ["S101"]  # assert is fine in tests
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["services"]
+addopts = "-q --import-mode=importlib"

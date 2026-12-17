@@ -1,0 +1,13 @@
+[project]
+name = "incidentpilot"
+version = "0.1.0"
+description = "IncidentPilot AI (System B) — agents, harness, RAG, API, evaluation"
+requires-python = ">=3.12,<3.13"
+dependencies = []
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/incidentpilot"]
