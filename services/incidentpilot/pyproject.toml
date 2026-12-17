@@ -3,7 +3,12 @@ name = "incidentpilot"
 version = "0.1.0"
 description = "IncidentPilot AI (System B) — agents, harness, RAG, API, evaluation"
 requires-python = ">=3.12,<3.13"
-dependencies = []
+dependencies = [
+    "httpx>=0.29.0",
+    "psycopg[binary]>=3.3.10",
+    "pydantic>=2.14.4",
+    "pydantic-settings>=2.16.4",
+]
 
 [build-system]
 requires = ["hatchling"]
