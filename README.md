@@ -7,17 +7,20 @@ applies it in a sandbox, verifies recovery, and records everything for evaluatio
 > Status: in development. See [STATUS.md](STATUS.md).
 
 ## How it works
-1. A fault controller injects a reversible failure into the demo app (API down, DB pool exhaustion, batch job failure).
-2. Prometheus detects it and Alertmanager sends a webhook to IncidentPilot.
-3. Agents triage, investigate (metrics, logs, recent changes via MCP), retrieve similar past incidents (Qdrant), and diagnose with cited evidence.
-4. A remediation is proposed from an approved action catalog. **A person must approve it.**
+1. A fault controller injects one of 12 reversible failures into the demo app, alongside routine background noise.
+   Several failures share the same symptom, so the cause cannot be guessed from the alert.
+2. Prometheus detects the symptom and Alertmanager sends a webhook to IncidentPilot.
+3. Agents triage, investigate (metrics, logs, config, DB activity, recent changes via MCP), retrieve similar past
+   incidents (Qdrant), and diagnose with cited evidence and the causes they ruled out.
+4. A remediation is proposed from an approved action catalog, or the incident is escalated or closed without action. **A person must approve any action.**
 5. The approved action runs through a harness (allowlists, budgets, audit log), then recovery is verified independently.
-6. Every run is traced in Langfuse and scored against held-out datasets.
+6. Every run is traced in Langfuse. Accuracy is measured on recorded real fault runs and compared with simple
+   baselines, so the results show whether the agent investigates or only recognises alerts.
 
 All failures are injected into a local sandbox. Nothing touches real infrastructure.
 
-## Quick start (Windows)
-Needs Docker Desktop, uv, Ollama, and an OpenRouter key.
+## Quick start
+Needs Docker Desktop, uv, Ollama, and an OpenRouter key. On macOS or Linux, run `tasks.ps1` with PowerShell 7 (`pwsh`).
 ```powershell
 copy .env.example .env      # then fill in OPENROUTER_API_KEY and POSTGRES_PASSWORD
 uv sync

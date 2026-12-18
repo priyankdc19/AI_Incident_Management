@@ -1,73 +1,104 @@
-# Phase 2 — Fault injection controller (2 days)
+# Phase 2 — Fault injection controller (4 days)
 
-**Goal:** break System A on purpose, reversibly, and keep the true cause hidden from IncidentPilot.
+**Goal:** break System A on purpose in 12 reversible ways with overlapping symptoms, prove every label by
+experiment, add realistic noise, and keep the true cause hidden from IncidentPilot.
 **ADLC/FDE concepts:** chaos engineering, ground truth, safety boundaries.
-**Depends on:** Phase 1 (demo app, alerts, load script, `worker_config`, `change_events`).
+**Depends on:** Phase 1 (demo app, admin API, flags, FX stub, alerts, load script, `change_events`).
 
 ## Deliverables
 - `services/fault_controller` (FastAPI, port 8002, admin API key from env).
-- Three faults: `api_down`, `db_pool_exhaustion`, `batch_failure`.
-- Postgres `ground_truth` schema plus two DB roles with different rights.
-- `docs/FAULTS.md`: symptoms, expected alert and correct fix for each fault.
+- The 12 faults of `docs/SPEC.md` 5.4, built in two batches (first 8, then 4).
+- Background noise generator and decoy changes.
+- An inject–fix–recover check for every fault.
+- Narrow container-restart endpoint for remediation (decision 18).
+- Postgres `ground_truth` schema plus DB roles with different rights.
+- `docs/FAULTS.md`: mechanism, variant parameters, symptoms, expected alert, correct and tempting wrong fix, check result.
 
 ## Design notes
-- **Endpoints:** `POST /faults/{fault_type}/inject`, `POST /faults/{run_id}/revert`, `GET /faults/active`. All need the `X-API-Key` header.
-- **Run record:** run_id, fault_type, parameters, previous values, started/ended timestamps,
-  `expected_root_cause`, `expected_remediation`, status (`active`, `reverted`, `auto_reverted`).
+- **Background reading for the owner (before 2.1, about 4–6 hours):** Google SRE book chapters "Monitoring
+  Distributed Systems", "Effective Troubleshooting" and "Postmortem Culture"; the RED and USE methods; the fault
+  lists of Chaos Mesh or LitmusChaos; 15–20 postmortems from `danluu/post-mortems`.
+- **Endpoints:** `POST /faults/{fault_type}/inject` (body: variant parameters and seed, or random from a seed),
+  `POST /faults/{run_id}/revert`, `GET /faults/active`, `POST /noise/start|stop`. All need `X-API-Key`.
+  Separate router `POST /ops/restart/{service}` with its own key (`SANDBOX_OPS_API_KEY`), allowlist `api` and `worker`.
+- **Run record:** run_id, fault_type, variant parameters, noise seed, previous values, started/ended timestamps,
+  `expected_root_cause`, `expected_proposal`, status (`active`, `reverted`, `auto_reverted`).
 - **IMPORTANT:** the `ground_truth` schema is readable only by the controller role and the evaluation runner role.
   The IncidentPilot role gets `permission denied`, enforced with Postgres grants, not application code.
-- **How each fault works:**
-  - `api_down`: stop the demo API container through the Docker API. Revert starts it again.
-  - `db_pool_exhaustion`: set a tiny `DB_POOL_SIZE`, restart the API, run the load script. Revert restores the saved value.
-  - `batch_failure`: write an invalid value to `worker_config`. Revert restores the previous row.
-- **Realism:** each fault also writes a normal-looking row to `change_events`, so the investigation agent can find it as a "recent change" and not as a label. The row must not contain the words "fault" or "injected".
-- **Idempotency:** injecting an already active fault, or reverting a finished run, returns the current run and changes nothing.
-- **Auto-revert:** a timeout (default 15 minutes, configurable) reverts the fault even if nobody calls revert.
-- **Docker socket:** only the controller container mounts it. Note this in ARCHITECTURE.md.
+- **How faults are injected** (all through narrow channels):
+  - Docker: `api_down` (stop the API container). Only this container mounts the Docker socket.
+  - Demo admin API: `db_pool_too_small`, `db_connection_leak` (flag), `bad_feature_flag`, `worker_bad_config`, `worker_paused`.
+  - SQL as the controller role: `missing_index` (drop), `lock_contention` (hold a transaction on rows `POST /api/transfers`
+    needs, with a neutral `application_name` such as `reporting-batch`), `bad_input_batch` (insert invalid rows).
+  - FX stub control endpoint: `fx_provider_slow`, `fx_provider_errors`.
+  - Load generator: `transient_spike` (a short burst that ends on its own).
+- **Variants:** each fault has 2–4 parameters drawn from a seed (strength, start delay, traffic level), so the same
+  fault never looks the same twice. Record them in the run.
+- **Noise:** while active, the noise generator writes routine change events (deploys of unrelated services, cert
+  rotation, scaling, rate-limit tweaks) every few minutes, toggles harmless flags now and then, and emits harmless warnings.
+  Noise text is written once (LLM-assisted is fine), reviewed, and frozen in the repo.
+- **The fault's own change event:** config faults record one about 60% of the time, worded neutrally
+  (for example "config update: api settings"); the rest are out-of-band. External faults (lock, FX, bad input,
+  spike) never record one. About 30% of runs get a decoy change 1–5 minutes before the fault.
+- **IMPORTANT:** no log line, change event, flag name, `application_name` or alert may contain the fault name,
+  "fault", "inject" or the cause. A test greps all of them.
+- **Inject–fix–recover check** (per fault, as an integration test): inject and wait for the expected alert;
+  apply the correct fix and confirm recovery within a deadline; inject again, apply the tempting wrong fix and
+  confirm the system does not recover, or recovers only briefly. For `bad_input_batch` and `transient_spike`, confirm
+  that no catalog action changes the outcome and that the spike clears on its own. A fault that fails is changed or merged.
+- **Idempotency:** injecting an active fault, or reverting a finished run, returns the current run and changes nothing.
+- **Auto-revert:** a timeout (default 15 minutes, configurable) reverts the fault even if nobody calls revert; on startup, stale active runs are reverted.
 
 ## Tasks
-### 2.1 Prompt — Controller service
-> Read AGENTS.md, docs/MASTER_PROMPT.md, STATUS.md and this file. In `services/fault_controller` build a
-> FastAPI service (admin only, API key from env) with `POST /faults/{fault_type}/inject`,
-> `POST /faults/{run_id}/revert`, `GET /faults/active`. Support three fault types:
-> `api_down` (stop the API container via the Docker API), `db_pool_exhaustion` (set a tiny pool size and
-> run the load script), `batch_failure` (write an invalid worker config). Every injection records a run:
-> run_id, fault_type, parameters, previous values, timestamps, `expected_root_cause`, `expected_remediation`.
-> Store runs in a `ground_truth` schema that the IncidentPilot DB user **cannot** read (enforce with Postgres grants).
+### 2.1 Prompt — Controller service and first 8 faults
+> Read AGENTS.md, docs/MASTER_PROMPT.md, STATUS.md and this file. In `services/fault_controller` build the
+> FastAPI service with the endpoints above, the run record in the `ground_truth` schema (IncidentPilot role
+> denied by grants), variants from a seed, idempotency and auto-revert. Implement `api_down`,
+> `db_pool_too_small`, `db_connection_leak`, `missing_index`, `fx_provider_slow`, `bad_feature_flag`,
+> `worker_bad_config`, `worker_paused`. Add the `/ops/restart` router with its own key and allowlist.
 
-### 2.2 Prompt — Safety and tests
-> Every fault must be revertible and idempotent (double inject / double revert is safe). Add an
-> auto-revert timeout. Write tests for inject → symptom observed → revert → healthy, and a test proving the
-> IncidentPilot DB role gets "permission denied" on ground truth. Document each fault in `docs/FAULTS.md`
-> (symptoms, expected alert, correct fix).
+### 2.2 Prompt — Noise and the remaining 4 faults
+> Add the noise generator, the uncertain own-change event and decoys as described. Implement `lock_contention`,
+> `fx_provider_errors`, `bad_input_batch`, `transient_spike`. Add the leak-word test over logs, change events,
+> flag names and alert definitions.
+
+### 2.3 Prompt — Inject–fix–recover checks and FAULTS.md
+> For every fault, add the inject–fix–recover integration test. Run all of them and record results in
+> `docs/FAULTS.md` together with mechanism, variants, symptoms, expected alert, correct and tempting wrong fix.
+> Change or merge any fault that fails.
 
 ## Tests
-- Missing or wrong API key returns 401 on every endpoint.
-- For each fault: inject, symptom visible (metric or alert), revert, healthy again.
-- Double inject and double revert change nothing.
-- Auto-revert fires after a short test timeout.
+- Missing or wrong API key returns 401 on every endpoint; the ops key cannot call fault endpoints and the reverse.
+- `/ops/restart` refuses any service outside the allowlist.
+- For each fault: inject, expected alert, revert, healthy again.
+- For each fault: inject–fix–recover check passes.
+- Double inject and double revert change nothing; auto-revert fires after a short test timeout.
 - The IncidentPilot DB role is denied on `ground_truth` (negative test).
+- Leak-word test passes.
 
 ## Risks
-- **Alert latency:** alerts need about a minute; tests poll with a deadline instead of fixed sleeps.
+- **Alert latency:** alerts need 1–3 minutes; tests poll with a deadline instead of fixed sleeps. The full check suite is slow; mark it as integration and run it on demand.
+- **Faults that cannot be told apart:** the check reveals them; that is its purpose.
 - **Docker socket access on Windows:** check the controller can stop and start containers before building on it.
-- **Leaking the cause:** log lines and `change_events` text must not reveal the fault name. Review them by hand once.
-- **Stuck faults:** if the controller crashes, a fault could stay active. `GET /faults/active` plus auto-revert on startup covers this.
+- **Stuck faults:** `GET /faults/active` plus auto-revert on startup covers a crashed controller.
+- **Flaky recovery on Docker Desktop:** use "wait until healthy" checks with deadlines, and retry a run once before calling it a failure.
 
 ## Success criteria (all must be true to close the phase)
-- Each of the 3 faults produces its alert in Alertmanager within ~1 minute.
-- Revert returns the app to healthy; tests pass; ground truth is unreadable by IncidentPilot's DB user.
+- All 12 faults produce their expected alert and pass the inject–fix–recover check (or were changed until they do).
+- Noise and decoys run; the leak-word test passes.
+- Revert returns the app to healthy; ground truth is unreadable by IncidentPilot's DB user; tests pass.
 
 ## Checklist
 - [ ] Read AGENTS.md, MASTER_PROMPT.md, STATUS.md; confirm Phase 1 is closed
-- [ ] 2.1 Controller API (inject / revert / active) protected by API key
-- [ ] 2.1b `api_down` fault
-- [ ] 2.1c `db_pool_exhaustion` fault
-- [ ] 2.1d `batch_failure` fault
-- [ ] 2.1e Runs stored in `ground_truth` schema; IncidentPilot DB role denied
-- [ ] 2.1f Each fault writes a neutral `change_events` row
-- [ ] 2.2 Revert is idempotent; auto-revert timeout works
-- [ ] 2.2b Tests: inject → symptom → revert → healthy, for each fault
-- [ ] 2.2c `docs/FAULTS.md` written
-- [ ] Each fault's alert reaches Alertmanager within ~1 minute (verified)
+- [ ] Owner background reading done (SRE chapters, RED/USE, chaos catalogs, postmortems)
+- [ ] 2.1 Controller API (inject / revert / active) protected by API key; variants from a seed
+- [ ] 2.1b Runs stored in `ground_truth` schema; IncidentPilot DB role denied
+- [ ] 2.1c First 8 faults implemented
+- [ ] 2.1d `/ops/restart` with own key (`SANDBOX_OPS_API_KEY` in `.env.example`) and allowlist
+- [ ] 2.1e Idempotent revert; auto-revert timeout and startup cleanup
+- [ ] 2.2 Noise generator, uncertain own-change event, decoys
+- [ ] 2.2b Remaining 4 faults implemented
+- [ ] 2.2c Leak-word test passes
+- [ ] 2.3 Inject–fix–recover check passes for all 12 faults
+- [ ] 2.3b `docs/FAULTS.md` written with check results
 - [ ] `.\tasks.ps1 check` passes; STATUS.md updated; one-line log entry added

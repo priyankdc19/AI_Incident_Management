@@ -19,14 +19,15 @@ Detailed per-task checklists and success criteria live at the bottom of each `do
 
 ## Phase checklist
 - [x] **Phase 0 — Foundation** (1–2 days) · `PHASE_00_FOUNDATION.md` — 10 of 10 tasks done — success criteria met
-- [ ] **Phase 1 — Demo financial app** (3 days) · `PHASE_01_DEMO_APP.md`
-- [ ] **Phase 2 — Fault injection controller** (2 days) · `PHASE_02_FAULT_INJECTION.md`
-- [ ] **Phase 3 — Dataset generator + validator** (3 days) · `PHASE_03_DATASETS.md`
+- [ ] **Phase 1 — Demo financial app** (4–5 days) · `PHASE_01_DEMO_APP.md`
+- [ ] **Phase 2 — Fault injection controller** (4 days) · `PHASE_02_FAULT_INJECTION.md`
+- [ ] **Phase 3 — Fault campaign + datasets** (4 days + overnight runs) · `PHASE_03_DATASETS.md`
 - [ ] **Phase 4 — MCP servers + Agentic RAG** (3 days) · `PHASE_04_MCP_RAG.md`
 - [ ] **Phase 5 — LangGraph agents + memory** (4 days) · `PHASE_05_AGENTS_MEMORY.md`
 - [ ] **Phase 6 — Harness + human-in-the-loop** (3 days) · `PHASE_06_HARNESS_HITL.md`
-- [ ] **Phase 7 — Evaluation + Langfuse** (3 days) · `PHASE_07_EVALUATION.md`
+- [ ] **Phase 7 — Evaluation + Langfuse** (4 days) · `PHASE_07_EVALUATION.md`
 - [ ] **Phase 8 — React dashboard + demo** (3 days) · `PHASE_08_DASHBOARD_DEMO.md`
+- [ ] **Phase 9 — Improvement agent (optional)** (3–4 days) · `PHASE_09_IMPROVEMENT_AGENT.md`
 
 ## Log
 - 2026-12-17 — Phase 0 started. Created repo, AGENTS.md/CLAUDE.md, MASTER_PROMPT, ARCHITECTURE, DECISIONS, all phase prompt files, .gitignore, .env.example. Verified local toolchain.
@@ -37,3 +38,5 @@ Detailed per-task checklists and success criteria live at the bottom of each `do
 - 2026-12-17 — 0.5 done: `smoke_llm.py` gets a reply from openai/gpt-6-luna and a 1024-dim Ollama embedding. Only 0.6 (Playwright MCP) remains.
 - 2026-12-17 — 0.6 done: Playwright MCP connected in `/mcp`. Phase 0 complete.
 - 2026-12-17 — Docs batch for review: added TECH_STACK.md and SPEC.md, decision 13 (LangGraph + thin LangChain adapters), rewrote README and AGENTS.md, expanded all phase plans (1-8) with deliverables, design notes, tests, risks and checklists. Awaiting owner review before Phase 1.
+- 2026-12-18 — Robustness changes after the project review: symptom-based alerts, 12-fault catalog with confusable groups and no-action cases, inject–fix–recover label checks, noise and decoy changes, 4 MCP servers with live/replay sources, datasets from recorded real runs, baselines/ablations/intervals, no Docker socket in remediation, Grafana dropped, CI from Phase 1. Decisions 14–21; SPEC, ARCHITECTURE, TECH_STACK, AGENTS, README and phase plans 1–8 updated.
+- 2026-12-18 — Added optional Phase 9 (improvement agent): failure-pattern reports, gated prompt/runbook proposals as PRs, protected paths, owner merges. Decision 22; SPEC section 9, AGENTS, ARCHITECTURE updated.

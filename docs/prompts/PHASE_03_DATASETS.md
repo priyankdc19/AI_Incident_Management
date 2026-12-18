@@ -1,84 +1,87 @@
-# Phase 3 — Dataset generator and validator (3 days)
+# Phase 3 — Fault campaign and datasets (4 days plus overnight runs)
 
-**Goal:** reproducible, correctly labeled incident data for RAG memory and for evaluation.
+**Goal:** an evaluation dataset made of recorded real fault runs, correctly labelled by construction, split
+without leakage, and shown to be hard for simple baselines.
 **ADLC concepts:** dataset engineering, ground truth, leakage prevention, evaluation design.
-**Depends on:** Phase 2 (fault types, expected causes and actions, live capture).
+**Depends on:** Phase 2 (12 faults passing their checks, noise generator, variants from a seed).
 
-Targets: start with **30 pilot incidents**, then scale to ~150 historical, 100 development,
-30 validation, 30 frozen test. Labels come from scenario specs, never from an LLM.
+Targets: a **24-run pilot** (2 per fault) first, then about **240 runs**: 80 history, 60 dev, 40 validation,
+60 frozen test. Labels come from the fault controller, never from an LLM. LLMs never write evidence.
 
 ## Deliverables
-- `docs/DATASETS.md` with schemas, taxonomy, action catalog, split strategy and quality criteria.
-- `datasets/` package: scenario templates, evidence generator, report generator, split and validation tools.
-- `datasets/output/` (git-ignored) with generated data; committed manifests and `quality_report.md`.
-- A frozen test split with a SHA-256 manifest.
+- `docs/DATASETS.md`: bundle and label schemas, split strategy, sizes, quality criteria, LLM usage rules.
+- `datasets/` package: campaign runner, bundle writer, splitter, validators, history-report generator, baselines.
+- `datasets/output/` (git-ignored) with bundles; committed manifests, `quality_report.md` and a SHA-256 manifest for the test split.
+- Bundles published as a GitHub release asset so a fresh clone can reproduce the evaluation.
 
 ## Design notes
-- **Three record types:** scenario (template id, family, parameters, difficulty), observable evidence
-  (alert, log lines, metric series, recent changes, distractors) and hidden labels (root cause, severity,
-  correct action, evidence ids that matter). Labels live in a separate `labels.jsonl`.
-- **IMPORTANT:** evidence files must never contain label text. A leakage test greps evidence for every label string and action code.
-- **Taxonomy:** root causes map one-to-one to the fault types (service down, pool exhaustion, bad worker config)
-  plus extra families for historical variety (for example slow query, bad deploy, disk full). Extra families are
-  data-only; only the three fault types run live.
-- **Action catalog:** the same action codes the harness and remediation server will use. One source file, imported by all three.
-- **Splits:** by template family, so no family appears in two splits. Difficulty levels (easy, medium, hard) are balanced across splits.
-- **Determinism:** seeded generation; same seed gives byte-identical output.
-- **Live capture:** a script runs a Phase 2 fault, records real Prometheus and Loki evidence, and saves it as a `controlled_fault_injection` record.
-- **LLM use:** optional narrative text only, never labels. Ollama or OpenRouter, clearly marked in the record.
+- **Campaign runner:** loops over fault x variant x noise seed. Each run: reset to healthy, start `variable`
+  load and noise, inject, wait for the alert (with a deadline), record, revert, wait until healthy. Discarded runs
+  (no alert, no clean recovery) are logged with a reason and counted in the quality report. Resumable after a crash.
+- **Campaign profile:** a compose profile that stops services not needed for recording, and shorter scrape and
+  alert `for:` durations if that does not change which alert fires. Measure one run first; expect 4–6 minutes per run.
+- **Bundle content:** the raw data every MCP tool would read for a window around the alert (Prometheus series for
+  the allowlisted queries, log lines, change events, config snapshots, DB activity samples, the alert payload).
+  Tools compute their outputs from this in replay mode (decision 15), so replay output matches live output.
+- **IMPORTANT:** labels (`expected_root_cause`, `expected_proposal`, fault type, variant) live in a separate
+  `labels.jsonl`. A leakage test greps every bundle for fault names, cause strings and the word "inject".
+- **Splits by seed group:** no recorded run appears in two splits. `lock_contention` appears only in test.
+  History runs are the only source for RAG history reports.
+- **History reports:** an OpenRouter generator model turns each history run (bundle plus label) into a short
+  postmortem (summary, timeline, evidence, root cause, fix, prevention), with Qdrant metadata. Some reports describe
+  a wrong first hypothesis that was corrected, as real postmortems do. Rules in decision 17: different model family
+  from the agent, model id and prompt pinned, outputs stored, 10-item pilot with cost measured before the bulk run.
+- **Non-LLM baselines here:** majority class, alert-name lookup (learned on dev), blame-latest-change. They need no
+  agent, so they give an early benchmark validity check (see success criteria).
 
 ## Tasks
-### 3.1 Prompt — Dataset architecture (design only)
-> Read AGENTS.md, docs/MASTER_PROMPT.md, STATUS.md and this file. Write `docs/DATASETS.md`: Pydantic
-> schemas (scenario, observable evidence, hidden labels), root-cause taxonomy, remediation action catalog
-> (must match the actions the harness will allow), difficulty levels, split-by-scenario-family strategy,
-> and quality acceptance criteria. Do not write the generator yet.
+### 3.1 Prompt — Dataset design (design only)
+> Read AGENTS.md, docs/MASTER_PROMPT.md, STATUS.md and this file. Write `docs/DATASETS.md`: bundle schema,
+> label schema, split strategy (seed groups, held-out fault), sizes, quality criteria and LLM usage rules.
+> Put the action catalog in one source file shared by the harness, remediation server and datasets.
 
-### 3.2 Prompt — Scenario and evidence generator
-> In `datasets/` implement a deterministic generator (Python, Faker, Pydantic, seeded) that produces
-> scenarios from templates and turns each into observable evidence: alert, logs, metrics, recent changes,
-> plus plausible distracting signals. Hidden labels go to a separate `labels.jsonl`.
-> Tests: same seed → identical output; evidence never contains label text.
+### 3.2 Prompt — Campaign runner and pilot
+> Implement the campaign runner and bundle writer as described. Run the 24-run pilot, measure the time per run,
+> and report discards. Owner reviews a few bundles to check they look like the live system.
 
-### 3.3 Prompt — Historical reports and live capture
-> Convert validated scenarios into post-incident reports (summary, timeline, evidence, root cause,
-> remediation, prevention) as Qdrant-ready documents with metadata. Optional Ollama/LLM narrative text, but labels
-> stay from the spec. Add a capture script that runs a Phase 2 fault, records real Prometheus/Loki evidence,
-> and saves it as a `controlled_fault_injection` historical record.
+### 3.3 Prompt — Splits, validation, baselines, freeze
+> Implement splitting and validators: schema validity, no run in two splits, held-out fault only in test, leakage
+> test, action codes in catalog. Implement the three non-LLM baselines and run them on the pilot, then on dev.
+> Produce `datasets/reports/quality_report.md` and freeze the test split with a SHA-256 manifest.
 
-### 3.4 Prompt — Splits, validation, freeze
-> Split by template family (no family appears in two splits). Validate with pytest: schema validity,
-> no duplicates/near-duplicates, label consistency, no label leakage, action codes in catalog.
-> Produce `datasets/reports/quality_report.md`. Freeze the test split with a SHA-256 manifest.
-> One command: `uv run python -m datasets.generate --pilot` and `--full --seed 42`.
+### 3.4 Prompt — Full campaign and history reports
+> Run the full campaign overnight in batches. Pilot the generator model on 10 history runs (measure cost and
+> review), then generate history reports for all history runs. Publish bundles as a release asset.
 
 ## Tests
-- Same seed gives identical output; a different seed gives different output.
-- Leakage: no label string or action code appears in any evidence file.
-- Every action code exists in the catalog; every record validates against its Pydantic schema.
-- No template family in two splits; near-duplicate check passes.
+- Bundle and label schemas validate; labels never appear in bundles (leakage test).
+- No run id in two splits; `lock_contention` only in test; history reports only from history runs.
+- Every action code exists in the catalog.
 - Manifest checksum changes if any test-split file changes.
+- Baseline functions on hand-built cases.
 
 ## Risks
-- **Unrealistic data:** hand-review at least 10% of the pilot and compare with a real capture.
-- **Leakage through style:** templates that always mention the cause word in a log line. The leakage test plus manual review covers this.
-- **Overfitting to templates:** keep distractors and difficulty levels so evaluation is not trivial.
-- **Scale creep:** do not generate the full set until the pilot passes.
+- **Machine time:** about 20 hours for 240 runs. Batch overnight; the runner is resumable.
+- **Flaky runs on Docker Desktop:** discard and log; if more than 15% are discarded, fix the cause first.
+- **Benchmark still too easy:** the validity check below catches it; go back to Phase 2 and add overlap or noise.
+- **Bundle size:** keep windows tight; bundles stay out of git.
 
 ## Success criteria (all must be true to close the phase)
-- 30-incident pilot passes all quality checks; owner reviews at least 10% by hand.
-- Full generation reproducible from seed; test split frozen with checksum; STATUS.md updated.
+- Pilot passes all validators; owner has looked at a sample of bundles.
+- **Validity check on dev:** alert-name lookup and blame-latest-change each score at most 40% root-cause accuracy
+  on the latency and errors groups.
+- Full campaign recorded; discard rate reported; test split frozen with checksum; history reports generated; STATUS.md updated.
 
 ## Checklist
 - [ ] Read AGENTS.md, MASTER_PROMPT.md, STATUS.md; confirm Phase 2 is closed
-- [ ] 3.1 `docs/DATASETS.md`: schemas, taxonomy, action catalog, split strategy, quality criteria
-- [ ] 3.1b Single action-catalog source file shared with harness and remediation server
-- [ ] 3.2 Deterministic scenario + evidence generator; seed reproducibility test
-- [ ] 3.2b Labels stored separately; leakage test passes
-- [ ] 3.3 Historical report generator (Qdrant-ready documents)
-- [ ] 3.3b Live capture script records a real fault run
-- [ ] 3.4 Split by template family; dedup + schema + catalog checks
-- [ ] 3.4b Quality report generated; test split frozen with SHA-256 manifest
-- [ ] 30-incident pilot passes; owner hand-reviewed ≥ 10%
-- [ ] Full set generated with `--full --seed 42`
+- [ ] 3.1 `docs/DATASETS.md`: schemas, splits, sizes, quality criteria, LLM rules
+- [ ] 3.1b Single action-catalog source file
+- [ ] 3.2 Campaign runner + bundle writer; time per run measured
+- [ ] 3.2b 24-run pilot recorded; owner reviewed a sample
+- [ ] 3.3 Split, leakage, catalog and held-out validators pass
+- [ ] 3.3b Non-LLM baselines implemented; validity check passes on dev
+- [ ] 3.3c Quality report; test split frozen with SHA-256 manifest
+- [ ] 3.4 Full campaign recorded (discard rate reported)
+- [ ] 3.4b Generator model pinned after a 10-item cost pilot; history reports generated
+- [ ] 3.4c Bundles published as a release asset
 - [ ] `.\tasks.ps1 check` passes; STATUS.md updated; one-line log entry added

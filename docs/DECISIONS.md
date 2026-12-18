@@ -7,9 +7,9 @@ Each entry: date · decision · why · alternatives considered.
    Alternative: fully local Ollama (slower, weaker tool calling).
 2. **2026-12-17 · No Node API gateway.** React calls FastAPI directly. Why: fewer moving parts for a solo build. Alternative: Node + Express gateway.
 3. **2026-12-17 · Langfuse Cloud free tier.** Why: self-hosted Langfuse needs ClickHouse, Redis and MinIO (too heavy for 16 GB).
-4. **2026-12-17 · MCP scope.** Build 3 servers (metrics, logs, remediation) and consume 1 third-party server (chosen in Phase 4).
-5. **2026-12-17 · Start with 3 live fault types:** API down, latency / DB connection pool exhaustion, batch job failure. More only after the end-to-end demo works.
-6. **2026-12-17 · Deterministic dataset labels.** Ground truth comes from scenario specs and the fault controller, never from an LLM.
+4. **2026-12-17 · MCP scope.** Build 3 servers (metrics, logs, remediation) and consume 1 third-party server (chosen in Phase 4). *Superseded by 15.*
+5. **2026-12-17 · Start with 3 live fault types:** API down, latency / DB connection pool exhaustion, batch job failure. More only after the end-to-end demo works. *Superseded by 14.*
+6. **2026-12-17 · Deterministic dataset labels.** Ground truth comes from scenario specs and the fault controller, never from an LLM. *Refined by 16.*
 7. **2026-12-17 · uv workspace.** One lockfile, one package per service.
 8. **2026-12-17 · Python 3.12 pinned.** Why: widest library support (LangGraph, MCP SDK, Qdrant client); 3.15 is too new for some wheels.
 9. **2026-12-17 · Code quality gate = ruff (lint + format) + mypy strict + pytest**, run via `.\tasks.ps1 check`.
@@ -22,3 +22,44 @@ Each entry: date · decision · why · alternatives considered.
 13. **2026-12-17 · LangGraph orchestrates; LangChain only as thin adapters.** Agents are plain LangGraph nodes; `langchain-core` types plus ChatOpenAI (OpenRouter) and Ollama classes are used for model access and Langfuse callbacks.
     Why: LangGraph gives typed state, Postgres checkpoints and `interrupt` for approval; LangChain agent executors hide the loop that the harness must limit and audit.
     Alternatives: full LangChain agents (less control), custom loop (reinvents checkpoints). Current `llm.py` (httpx) stays until Phase 5, then moves behind the adapters.
+14. **2026-12-18 · Symptom-based alerts and a 12-fault catalog with confusable groups** (supersedes 5).
+    Alerts name what users feel (`ApiHighLatency`, ...), never a cause. Five faults share the latency symptom, three
+    share the error symptom, and two faults have "escalate" or "do nothing" as the correct answer (catalog in `docs/SPEC.md` 5.4).
+    Why: with three faults and cause-named alerts, an alert-name lookup would score near 100% and the benchmark would prove nothing.
+    Every label is backed by an automated inject–fix–recover check instead of expert judgment.
+    Alternative: keep 3 faults (too easy); hand-written incidents (no domain expert available).
+15. **2026-12-18 · Four MCP servers: metrics, logs, platform (read-only), remediation** (supersedes 4), plus one third-party server.
+    New discriminating tools: `get_endpoint_breakdown`, `get_dependency_health`, `get_service_config`, `get_db_activity`.
+    Tool logic reads through a data-source interface with live and replay implementations, so offline and live tool outputs match.
+    Why: the latency faults cannot be told apart without these tools; separating read-only platform tools from remediation keeps write access in one server.
+    The servers may share one container to save RAM.
+16. **2026-12-18 · Evaluation data comes from recorded real fault runs** (refines 6).
+    A campaign runner injects fault x variant x noise seed, records the raw data every tool would read (a replay bundle),
+    and stores the label separately. Splits are by seed group; `lock_contention` is held out and appears only in test.
+    Why: real telemetry from the real app removes the "LLM writes the evidence and an LLM solves it" circularity.
+    Bundles are git-ignored and published as a release asset; manifests and checksums are committed.
+    Alternative: LLM- or template-generated evidence (circular, less realistic).
+17. **2026-12-18 · LLM-written content is limited and uses a different model family.** OpenRouter generator models
+    (for example DeepSeek or Qwen; exact id pinned in Phase 3 after a 10-item cost pilot) write runbooks, readable
+    history reports from recorded history runs, and noise text. A second model reviews runbooks for answer leaks.
+    An LLM judge from a third family grades report wording only; accuracy is scored by exact label match.
+    Why: reduces shared habits between generator and solver. LLMs never write evidence or labels.
+18. **2026-12-18 · No Docker socket in the remediation path.** Remediation actions call the demo app's admin API
+    (API key, catalog actions only). `restart_service` calls a narrow restart endpoint in the fault controller
+    (separate API key, allowlist `api` and `worker`). Only the fault controller mounts the Docker socket.
+    Why: socket access is effectively root on the host. Alternatives: a socket proxy (filters API sections, not
+    specific containers, as far as known; verify if revisited), a separate ops service (more RAM).
+19. **2026-12-18 · Grafana dropped; Loki optional.** The dashboard and Langfuse cover visualisation. If Loki and
+    Promtail are too heavy or fail on Windows, the logs tools read the demo app's JSON log files directly (record it here when chosen).
+20. **2026-12-18 · Evaluation design: baselines, ablations and uncertainty.** Majority class, alert-name lookup,
+    blame-latest-change, LLM without tools, agent without RAG, agent without discriminating tools, full agent.
+    Each case run 3 times; 95% Wilson intervals; results per fault and group; held-out fault reported separately;
+    test split of about 60 runs. Why: the baseline gap is the evidence that the agent investigates rather than looks up.
+21. **2026-12-18 · CI from Phase 1.** GitHub Actions runs ruff, mypy and pytest on every push; Phase 7 adds an offline eval subset.
+22. **2026-12-18 · Optional Phase 9: improvement agent, not self-modifying code.** After an evaluation batch it groups
+    dev-split and live failures into patterns, reports them to the owner, and proposes changes limited to new prompt
+    versions, runbooks, tool descriptions and allowlisted settings. Each proposal must beat the current version on the
+    validation comparison; it is opened as a PR and merged only by the owner. Protected paths (harness, approvals,
+    remediation, fault controller, ground truth, datasets, evaluation runner, CI, AGENTS.md) are enforced by a CI check.
+    Why: autonomous code self-repair would tune on evaluation data and could weaken safety code to pass runs.
+    Alternatives: no improvement loop (less to show); fully automatic self-modification (rejected for the reasons above).

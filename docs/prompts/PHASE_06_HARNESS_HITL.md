@@ -24,6 +24,9 @@
 - **Idempotency:** an idempotency key per execution; a replay returns the first result and runs nothing.
 - **Changing the proposal** (new version or parameters) invalidates any earlier approval.
 - **Endpoints:** `GET /approvals/pending`, `POST /approvals/{id}` with `approve`, `reject` or `request_revision` and a comment.
+- **Execution path:** the remediation server calls the demo admin API, or `/ops/restart` for `restart_service`
+  (decision 18). `terminate_blocking_session` is refused by the demo app unless the session is currently blocking others.
+- **No-action proposals:** `escalate_to_human` and `no_action_monitor` need no approval token and execute nothing; they are still audited.
 - **Eval mode:** auto-approval exists only behind an explicit eval flag, is audited as such, and is disabled by default.
 
 ## Tasks
@@ -53,6 +56,8 @@
 - Step limit and budget limit stop the run safely.
 - The app DB role cannot UPDATE or DELETE audit rows.
 - Every executed action has exactly one audit record.
+- The remediation server cannot restart a service outside the allowlist and has no Docker access.
+- `terminate_blocking_session` on a non-blocking session is refused.
 
 ## Risks
 - **Approval bypass through a side path:** only the harness-wrapped execution step may call `execute_action`; the server check is the second lock.
@@ -61,7 +66,8 @@
 - **Approver fatigue:** the approval view must show evidence, risk and diff; plan for it in Phase 8.
 
 ## Success criteria (all must be true to close the phase)
-- End-to-end live run: fault → diagnosis → approval via API → fix → verification → resolved.
+- End-to-end live runs: one fault per group (easy, latency, errors) goes fault → diagnosis → approval via API → fix →
+  verification → resolved; `bad_input_batch` ends `escalated` and `transient_spike` ends `closed_no_action`.
 - All negative tests pass; zero unaudited actions; STATUS.md updated.
 
 ## Checklist
@@ -75,5 +81,6 @@
 - [ ] 6.2c Approval endpoints; signed token; remediation server verifies it; idempotency key
 - [ ] 6.2d `APPROVAL_SIGNING_KEY` documented in `.env.example`
 - [ ] 6.3 All negative tests pass (no/expired/rejected/mismatched/replayed approval, timeout, step limit)
-- [ ] Live end-to-end run: fault → approval → fix → verified recovery
+- [ ] 6.3b Restart allowlist, no Docker access and non-blocking-session refusal tested
+- [ ] Live end-to-end runs: one per group resolved; escalate and no-action cases end correctly
 - [ ] `.\tasks.ps1 check` passes; STATUS.md updated; one-line log entry added

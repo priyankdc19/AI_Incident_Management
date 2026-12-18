@@ -19,8 +19,8 @@ will live in `package-lock.json` (Phase 8). Decision numbers refer to `docs/DECI
   model pointed at OpenRouter, and Ollama chat/embedding classes. **IMPORTANT:** agents are plain LangGraph
   nodes; we do not use LangChain's high-level agent executors because they hide the loop that the harness
   must limit and audit.
-- **Official MCP Python SDK (FastMCP)**: we build three servers (metrics, logs, remediation) and consume one
-  third-party server (decision 4). The MCP client in IncidentPilot is the only way agents reach tools.
+- **Official MCP Python SDK (FastMCP)**: we build four servers (metrics, logs, platform, remediation) with live and
+  replay data sources, and consume one third-party server (decision 15). The MCP client in IncidentPilot is the only way agents reach tools.
 - **Harness (our own code, Phase 6)**: allowlists, budgets, timeouts, retries, audit log wrapped around every tool call.
 
 ## LLMs and embeddings (decisions 1, 11)
@@ -28,6 +28,8 @@ will live in `package-lock.json` (Phase 8). Decision numbers refer to `docs/DECI
 - **Ollama, local**: `qwen3-embedding:0.6b` for embeddings (1024 dimensions); `qwen3:4b` as offline fallback.
 - **Why hybrid:** a 16 GB laptop with an integrated GPU cannot run a strong tool-calling model beside the container stack.
 - `services/incidentpilot/src/incidentpilot/llm.py` is the current thin client (httpx); it is migrated behind LangChain adapters in Phase 5.
+- **Generator and judge models via OpenRouter** (decision 17): a different model family from the agent (for example
+  DeepSeek or Qwen) writes runbooks, history reports and noise text; id pinned in Phase 3 after a cost pilot. No new install.
 
 ## Data stores
 - **PostgreSQL 16**: one container, several databases. `demo_app` (System A), `incidentpilot` (incidents,
@@ -37,13 +39,14 @@ will live in `package-lock.json` (Phase 8). Decision numbers refer to `docs/DECI
 
 ## Demo system (System A)
 - **FastAPI + uvicorn**: the Financial Data API and every IncidentPilot HTTP endpoint.
-- **Background worker**: Python process reading jobs from Postgres.
-- **Faker (fixed seed)**: synthetic companies, financials and dataset scenarios.
-- **Docker Engine API**: used by the fault controller to stop and start the demo containers.
+- **Background worker**: Python process reading settlement and reconciliation jobs from Postgres.
+- **FX provider stub**: tiny FastAPI service standing in for an external rate provider.
+- **Faker (fixed seed)** and SQL `generate_series`: deterministic seed data.
+- **Docker Engine API**: used only by the fault controller (decision 18).
 
 ## Observability and alerting
 - **Prometheus**: metrics scraping and alert rules. **Alertmanager**: webhook to IncidentPilot `POST /alerts`.
-- **Loki + Promtail**: structured JSON logs. **Grafana**: optional, one provisioned dashboard.
+- **Loki + Promtail**: structured JSON logs; optional, with a log-file fallback (decision 19).
 - **Langfuse Cloud, free tier** (decision 3): one trace per incident, evaluation scores, cost tracking.
   Self-hosting is rejected because it needs ClickHouse, Redis and MinIO.
 
@@ -54,12 +57,14 @@ will live in `package-lock.json` (Phase 8). Decision numbers refer to `docs/DECI
 
 ## Infrastructure and CI
 - **Docker Compose** (project name `incidentpilot`) with memory limits on every container; WSL2 capped at 8 GB (decision 12).
-- **GitHub Actions** (Phase 7): lint, type check, unit tests and a small offline eval subset. **GitHub CLI** for repo work.
+- **GitHub Actions** (from Phase 1, decision 21): lint, type check, unit tests; Phase 7 adds a small offline eval subset. **GitHub CLI** for repo work.
+- **PowerShell 7 (`pwsh`)** runs `tasks.ps1` on macOS and Linux; Windows PowerShell 5.1 is enough on Windows.
 - Total local stack budget: about 8 GB RAM, of which the demo stack should stay near 5 GB.
 
 ## Deliberately not used
 - **Node API gateway**: extra moving part for a solo build (decision 2).
 - **Self-hosted Langfuse, Redis, Kafka, Kubernetes**: too heavy for 16 GB and not needed to demonstrate the ideas.
-- **LLM-generated dataset labels**: labels come from scenario specs and the fault controller only (decision 6).
+- **LLM-generated evidence or labels**: evidence is recorded from real runs, labels come from the fault controller (decisions 6, 16).
+- **Grafana** (decision 19), **Locust** (the load script is a small httpx script), **Docker socket proxy** (decision 18).
 - **LangChain agent executors and LangServe**: see the IMPORTANT note under Agents.
 - **Fully local reasoning model**: slower and weaker at tool calling on this hardware (decision 1).

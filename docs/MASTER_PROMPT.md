@@ -13,10 +13,10 @@ through MCP tools and Agentic RAG **without being told the cause**, propose a fi
 approval, execute it in the sandbox, verify recovery independently, and record everything for evaluation.
 
 ## Concepts the project must demonstrate
-Agentic AI · multi-agent orchestration (LangGraph) · MCP (build 3 servers, consume 1 third-party) ·
+Agentic AI · multi-agent orchestration (LangGraph) · MCP (build 4 servers, consume 1 third-party) ·
 Agentic RAG (Qdrant) · short-term memory (LangGraph checkpoints) · long-term memory (verified resolutions) ·
 harness engineering · human-in-the-loop · context engineering · observability (Langfuse) ·
-evaluation with dev/validation/test datasets · regression testing · security and auditability ·
+evaluation on recorded real fault runs against baselines · regression testing · security and auditability ·
 the Agentic Development Life Cycle (ADLC).
 
 ## Fixed technology stack
@@ -24,10 +24,10 @@ the Agentic Development Life Cycle (ADLC).
 - Full list with reasons: `docs/TECH_STACK.md`
 - LLM (hybrid): OpenRouter `openai/gpt-6-luna` for agent reasoning; Ollama locally for embeddings and offline fallback
 - Qdrant (vectors), PostgreSQL (incidents, approvals, audit, checkpoints)
-- Prometheus + Alertmanager (metrics/alerts), Loki (logs), Grafana optional
+- Prometheus + Alertmanager (metrics, symptom-based alerts), Loki (logs, optional)
 - Langfuse Cloud (free tier) for traces and eval scores
 - React + TypeScript + Vite + Tailwind for the dashboard (talks directly to FastAPI; no Node gateway)
-- Docker Compose for everything; GitHub Actions for CI
+- Docker Compose for everything; GitHub Actions for CI from Phase 1
 Do not add frameworks beyond this list without recording a decision in `docs/DECISIONS.md`.
 
 ## Resource limits (owner laptop: 16 GB RAM, integrated GPU)
@@ -41,8 +41,7 @@ with multiple databases over several Postgres containers.
 
 ## Engineering rules
 - Clean separation of concerns; typed interfaces; structured (Pydantic) inputs and outputs.
-- Real MCP connectivity — never present mocked calls as real.
-- Ground truth stays hidden from runtime agents. Remediation is sandbox-only and approval-gated.
+- The non-negotiable rules are the IMPORTANT list in `AGENTS.md` (single source; not repeated here).
 - Meaningful tests for every module (pytest; failure and negative cases included).
 - Version prompts in `services/incidentpilot/prompts/`. Never hardcode secrets.
 - Code is public on GitHub: write it as if it were for the owner's company — clear README, no shortcuts that would fail a security review.
