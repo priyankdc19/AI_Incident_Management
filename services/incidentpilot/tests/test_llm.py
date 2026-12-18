@@ -1,8 +1,9 @@
 import httpx
 import pytest
-from incidentpilot.llm import LLMClient, LLMError, LLMSettings
 from pydantic import SecretStr
 from pydantic_settings import SettingsConfigDict
+
+from incidentpilot.llm import LLMClient, LLMError, LLMSettings
 
 SECRET = "sk-test-secret"  # noqa: S105
 

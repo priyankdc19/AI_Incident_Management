@@ -34,6 +34,8 @@ Read before writing or reviewing code. `.\tasks.ps1 check` must pass before any 
 - Each feature: happy path + at least one failure path. Safety features also need negative tests (prove the bad thing cannot happen).
 - Unit tests never call real LLMs or the network; mock at the client boundary. Real calls live in `scripts/` smoke tests or marked integration tests (`@pytest.mark.integration`).
 - Tests are deterministic: fixed seeds, no reliance on wall-clock timing where avoidable.
+- Database tests run against a throwaway database on the local Postgres (for example `demo_app_test`), created
+  and dropped by the test session. Start the stack first (`.\tasks.ps1 up`).
 
 ## Agents and prompts
 - Agent prompts live as versioned files in `services/incidentpilot/prompts/<agent>/v<N>.md`; never inline long prompts in code.

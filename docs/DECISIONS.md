@@ -63,3 +63,12 @@ Each entry: date · decision · why · alternatives considered.
     remediation, fault controller, ground truth, datasets, evaluation runner, CI, AGENTS.md) are enforced by a CI check.
     Why: autonomous code self-repair would tune on evaluation data and could weaken safety code to pass runs.
     Alternatives: no improvement loop (less to show); fully automatic self-modification (rejected for the reasons above).
+23. **2026-12-18 · Demo app runtime config lives in Postgres.** Pool size, pool timeout and worker concurrency start
+    from env and are overridden by `service_config` rows; flags live in `feature_flags`. The API applies admin changes
+    at once and polls for direct database changes. Admin work uses a separate 2-connection control pool.
+    Why: a restart must not silently undo a config fault (otherwise "restart" would be a real fix for every config
+    fault), and a fix must still apply when the request pool is exhausted. Alternative: env-only config (restart reverts it).
+24. **2026-12-18 · Tests use the real Postgres, the Starlette test client on `httpx2`, and the pydantic mypy plugin.**
+    Demo app tests run against a throwaway `demo_app_test` database created per test session, so SQL, locks and
+    migrations are tested for real (CI will need a Postgres service, Phase 1.3). Starlette deprecated `httpx` for its
+    test client in favour of `httpx2` (dev dependency only). The pydantic mypy plugin lets `Settings()` read required values from env.

@@ -19,15 +19,23 @@ different ways with overlapping symptoms.
   provider, and accepts transfers. The worker runs settlement and reconciliation jobs.
 - **Tables:** `companies`, `financial_records`, `accounts`, `transactions` (large, see below),
   `processing_jobs` (status: queued, running, done, failed; type: settlement, reconciliation),
-  `worker_config` (current row plus history, so "last known good" exists), `feature_flags`, `change_events`.
+  `worker_config_versions` (every version; the highest id is current; the worker marks versions known good),
+  `feature_flags`, `service_config` (runtime overrides) and `change_events`.
+- **Runtime config (decision 23):** pool size, pool timeout and worker concurrency start from env and can be
+  overridden in `service_config`; flags live in `feature_flags`. Both persist, so a restart does not undo a change
+  (a restart is a tempting wrong fix, not a real one). The API applies admin changes at once and polls the tables
+  every few seconds for direct database changes. Admin and config work use a separate 2-connection control pool,
+  so fixes still apply when the request pool is exhausted.
 - **`transactions` size:** about 2 million narrow rows generated in SQL (`generate_series`), with an index on
   `(account_id, created_at)`. It must be large enough that dropping the index measurably slows
-  `GET /api/accounts/{id}/transactions` under load. Measure this in 1.1; if Postgres needs more than 512 MB, raise its limit and note it.
+  `GET /api/accounts/{id}/transactions` under load. **Measured in 1.1** (2M rows, 233 MB, Postgres 512 MB limit kept):
+  each query becomes a 29 ms parallel scan; endpoint capacity falls from about 300 to about 75 requests/s.
+  At 10 concurrent clients p95 goes 106 → 182 ms; at 40, 162 → 703 ms. Recreating the index takes 1–3 s.
 - **Endpoints:**
   - `GET /api/companies`, `GET /api/financials/{company_id}`
   - `GET /api/accounts/{id}/transactions` (uses the index)
   - `POST /api/transfers` (writes rows inside a transaction; lock contention target)
-  - `GET /api/fx/quote?from=&to=` (calls the FX stub; honours the `fx_cached_rates` flag)
+  - `GET /api/fx/quote?from=&to=` (calls the FX stub; honours the `fx_cached_rates` flag; built in 1.2 with the stub)
   - `POST /api/processing-jobs`, `GET /api/processing-jobs/{job_id}`, `GET /health`
 - **Admin API** (`/admin/*`, header `X-Admin-Key` = `DEMO_ADMIN_API_KEY`, add to `.env.example`): read config;
   set DB pool size (rebuilds the engine); set a feature flag; restore last known good worker config; set worker
@@ -35,8 +43,8 @@ different ways with overlapping symptoms.
   superuser or system session. These are exactly the catalog actions; nothing else is exposed.
 - **Feature flags:** about 8 flags with neutral product names, most of them harmless. Two have real effects
   that Phase 2 faults use: one enables a connection-reuse code path that leaks connections, one enables a
-  rounding change that fails quotes for some currencies. `fx_cached_rates` switches quotes to cached rates. Changing a
-  flag that affects connections disposes and rebuilds the pool.
+  rounding change that fails quotes for some currencies. `fx_cached_rates` switches quotes to cached rates. Switching
+  the connection-reuse flag off releases the connections that path holds.
 - **FX stub:** returns rates; has a control endpoint (key from env) to add delay or an error rate. Only the fault controller uses that endpoint.
 - **IMPORTANT:** `change_events` (timestamp, kind, description, actor) records config and deployment changes.
   The admin API writes a row for every change it makes. Phase 4 exposes it through `get_recent_changes`.
@@ -52,8 +60,10 @@ different ways with overlapping symptoms.
   `ApiHighLatency` (p95 above 1 s for 1 min), `JobFailureRate` (above 20% over 2 min),
   `JobBacklogGrowing` (queue depth rising for 3 min), `ReconciliationMismatch` (mismatches increased in 5 min).
   Labels: `service` and `signal` (availability, errors, latency, backlog, data). Thresholds are starting points; tune them in 1.4.
-- **Load generator:** async httpx; endpoint mix, base rate, a daily-shape curve compressed to minutes, random
-  bursts, and a seed. Modes: `steady`, `variable` (default) and `spike`. Keep it small; no Locust.
+- **Load generator:** async httpx, **open-loop** (requests sent at a target arrival rate, not by a fixed number of
+  clients), so overload builds a queue and latency grows as in production; endpoint mix, base rate, a daily-shape
+  curve compressed to minutes, random bursts, and a seed. Peak rate on the transactions endpoint must exceed its
+  no-index capacity (about 75/s) and stay well below its indexed capacity (about 300/s). Modes: `steady`, `variable` (default) and `spike`. Keep it small; no Locust.
 - **Business logic** lives in its own modules; route functions stay thin.
 - **No Grafana** (decision 19).
 
@@ -106,14 +116,14 @@ different ways with overlapping symptoms.
 
 ## Checklist
 - [ ] Read AGENTS.md, MASTER_PROMPT.md, STATUS.md; confirm Phase 0 is closed
-- [ ] 1.1 API endpoints + Alembic migrations + seeded data + endpoint tests
-- [ ] 1.1b Pool size/timeout from env and changeable at runtime
-- [ ] 1.1c Admin API with the catalog actions only; `DEMO_ADMIN_API_KEY` in `.env.example`
-- [ ] 1.1d Feature flags (8, two with real effects, `fx_cached_rates`)
-- [ ] 1.1e `change_events` written by every admin change
-- [ ] 1.1f Index effect measured under load and recorded
+- [x] 1.1 API endpoints + Alembic migrations + seeded data + endpoint tests
+- [x] 1.1b Pool size/timeout from env and changeable at runtime
+- [x] 1.1c Admin API with the catalog actions only; `DEMO_ADMIN_API_KEY` in `.env.example`
+- [x] 1.1d Feature flags (8; connection-reuse path built; FX flags take effect in 1.2)
+- [x] 1.1e `change_events` written by every admin change
+- [x] 1.1f Index effect measured under load and recorded
 - [ ] 1.2 Worker (settlement, reconciliation, concurrency, config history) with tests
-- [ ] 1.2b FX stub with keyed control endpoint
+- [ ] 1.2b FX stub with keyed control endpoint; `GET /api/fx/quote` with the two FX flags
 - [ ] 1.3 Prometheus metrics with the agreed names; JSON logs with a harmless baseline
 - [ ] 1.3b Compose services have memory limits; stack < ~5 GB RAM
 - [ ] 1.3c GitHub Actions CI green

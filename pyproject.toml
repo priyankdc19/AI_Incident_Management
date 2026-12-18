@@ -15,6 +15,7 @@ dev = [
     "pytest>=8",
     "ruff>=0.8",
     "mypy>=1.13",
+    "httpx2>=2.18.1",
 ]
 
 [tool.uv.workspace]
@@ -34,11 +35,15 @@ target-version = "py312"
 select = ["E", "F", "W", "I", "B", "UP", "N", "S", "SIM", "RUF"]
 ignore = []
 
+[tool.ruff.lint.isort]
+known-first-party = ["demo_app", "fault_controller", "incidentpilot", "mcp_servers"]
+
 [tool.ruff.lint.per-file-ignores]
 "**/tests/**" = ["S101"]  # assert is fine in tests
 
 [tool.mypy]
 python_version = "3.12"
+plugins = ["pydantic.mypy"]
 strict = true
 ignore_missing_imports = true
 

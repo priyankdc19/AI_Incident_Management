@@ -26,6 +26,8 @@ copy .env.example .env      # then fill in OPENROUTER_API_KEY and POSTGRES_PASSW
 uv sync
 .\tasks.ps1 up              # Postgres and Qdrant
 uv run --env-file .env python scripts/check_health.py
+uv run python -m demo_app migrate    # demo app schema
+uv run python -m demo_app seed       # deterministic data, about 2 million transactions
 .\tasks.ps1 check           # lint, types, tests
 ```
 
