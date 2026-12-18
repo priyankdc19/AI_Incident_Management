@@ -14,6 +14,7 @@ from demo_app.metrics import API_REGISTRY, WORKER_REGISTRY
 API_METRICS = (
     "http_request_duration_seconds",
     "http_requests_total",
+    "http_requests_in_flight",
     "db_pool_in_use",
     "db_pool_size",
     "dependency_request_duration_seconds",
@@ -99,3 +100,33 @@ def test_pool_timeout_is_logged(
         client.put("/admin/config/db-pool", json={"pool_size": 5}, headers=admin_headers)
     messages = [line["message"] for line in _lines(app_log)]
     assert any(message.startswith("database connection unavailable") for message in messages)
+
+
+def test_requests_over_the_in_flight_limit_are_shed(
+    client: TestClient, admin_headers: dict[str, str], app_log: io.StringIO
+) -> None:
+    state = client.app.state  # type: ignore[attr-defined]
+    state.in_flight = state.settings.max_in_flight_requests
+    try:
+        shed = client.get("/api/accounts/1/transactions")
+        health = client.get("/health")
+        admin = client.get("/admin/config", headers=admin_headers)
+    finally:
+        state.in_flight = 0
+    assert shed.status_code == 503
+    assert health.status_code == 200
+    assert admin.status_code == 200
+    line = next(line for line in _lines(app_log) if line["status"] == 503)
+    assert line["endpoint"] == "/api/accounts/{account_id}/transactions"
+    assert line["rejected"] == "too many requests in progress"
+    body = client.get("/metrics").text
+    assert (
+        'http_requests_total{endpoint="/api/accounts/{account_id}/transactions",status="503"}'
+        in body
+    )
+    assert "http_requests_in_flight 0.0" in body
+
+
+def test_in_flight_count_returns_to_zero(client: TestClient) -> None:
+    client.get("/api/companies", params={"limit": 1})
+    assert client.app.state.in_flight == 0  # type: ignore[attr-defined]

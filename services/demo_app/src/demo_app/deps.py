@@ -2,7 +2,7 @@
 
 import itertools
 import secrets
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
 from typing import Annotated, cast
 
 from fastapi import Depends, Header, HTTPException, Request, status
@@ -17,6 +17,23 @@ from demo_app.settings import Settings
 REUSE_EVERY_N_REQUESTS = 20
 
 _request_counter = itertools.count(1)
+
+
+async def admit(request: Request) -> AsyncIterator[None]:
+    """Shed load: past `max_in_flight_requests`, answer 503 at once instead of queueing.
+
+    Runs on the event loop, before the endpoint waits for a worker thread, so an overloaded API
+    degrades into latency and errors rather than piling up requests whose clients have gone.
+    """
+    state = request.app.state
+    if state.in_flight >= state.settings.max_in_flight_requests:
+        request.state.shed = True
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "service temporarily unavailable")
+    state.in_flight += 1
+    try:
+        yield
+    finally:
+        state.in_flight -= 1
 
 
 def get_db(request: Request) -> Database:

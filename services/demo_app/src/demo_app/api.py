@@ -3,10 +3,10 @@
 from decimal import Decimal
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from demo_app import banking, fx
-from demo_app.deps import ConfigDep, FxClientDep, RateCacheDep, SessionDep
+from demo_app.deps import ConfigDep, FxClientDep, RateCacheDep, SessionDep, admit
 from demo_app.runtime_config import FX_CACHED_RATES_FLAG, FX_ROUNDING_V2_FLAG
 from demo_app.schemas import (
     AccountBalanceOut,
@@ -21,16 +21,11 @@ from demo_app.schemas import (
     TransferOut,
 )
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(admit)])
 
 
 def _not_found(exc: banking.NotFoundError) -> HTTPException:
     return HTTPException(status.HTTP_404_NOT_FOUND, str(exc))
-
-
-@router.get("/health")
-def health() -> dict[str, str]:
-    return {"status": "ok"}
 
 
 @router.get("/api/companies")

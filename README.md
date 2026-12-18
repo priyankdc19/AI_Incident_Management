@@ -29,7 +29,8 @@ uv run --env-file .env python scripts/check_health.py
 .\tasks.ps1 check           # lint, types, tests
 ```
 
-Once up: demo API http://127.0.0.1:8001/docs · Prometheus http://127.0.0.1:9090 · Loki http://127.0.0.1:3100.
+Once up: demo API http://127.0.0.1:8001/docs · Prometheus http://127.0.0.1:9090 · Alertmanager http://127.0.0.1:9093 ·
+Loki http://127.0.0.1:3100. Traffic: `uv run python scripts/load.py` (modes `steady`, `variable`, `spike`; see `--help`).
 To run the demo app outside Docker instead: `uv run python -m demo_app setup | serve | worker | fx-stub`.
 
 ## Docs

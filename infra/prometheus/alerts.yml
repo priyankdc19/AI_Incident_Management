@@ -1,0 +1,69 @@
+# Symptom-based alerts. IMPORTANT: names, labels and text describe what users see, never a cause.
+# Thresholds were tuned in task 1.4 against 30 minutes of variable load on a healthy stack.
+groups:
+  - name: demo-app
+    rules:
+      - alert: ApiUnavailable
+        expr: up{job="demo-api"} == 0
+        for: 30s
+        labels:
+          service: demo-api
+          signal: availability
+        annotations:
+          summary: The demo API is not answering health scrapes.
+
+      - alert: ApiHighErrorRate
+        expr: |
+          sum(rate(http_requests_total{job="demo-api", status=~"5.."}[1m]))
+            / sum(rate(http_requests_total{job="demo-api"}[1m])) > 0.05
+        for: 1m
+        labels:
+          service: demo-api
+          signal: errors
+        annotations:
+          summary: More than 5% of demo API requests are failing with server errors.
+          value: "{{ $value | humanizePercentage }}"
+
+      - alert: ApiHighLatency
+        expr: |
+          histogram_quantile(0.95,
+            sum by (le) (rate(http_request_duration_seconds_bucket{job="demo-api"}[1m]))) > 1
+        for: 1m
+        labels:
+          service: demo-api
+          signal: latency
+        annotations:
+          summary: The 95th percentile of demo API request time is above 1 second.
+          value: "{{ $value | humanizeDuration }}"
+
+      - alert: JobFailureRate
+        expr: |
+          sum(rate(jobs_failed_total{job="demo-worker"}[2m]))
+            / (sum(rate(jobs_failed_total{job="demo-worker"}[2m]))
+               + sum(rate(jobs_processed_total{job="demo-worker"}[2m]))) > 0.2
+        for: 1m
+        labels:
+          service: demo-worker
+          signal: errors
+        annotations:
+          summary: More than 20% of background jobs are failing.
+          value: "{{ $value | humanizePercentage }}"
+
+      - alert: JobBacklogGrowing
+        expr: job_queue_depth{job="demo-worker"} > 20 and delta(job_queue_depth{job="demo-worker"}[3m]) > 10
+        for: 1m
+        labels:
+          service: demo-worker
+          signal: backlog
+        annotations:
+          summary: Background jobs are queuing up faster than they are processed.
+          value: "{{ $value }} jobs waiting"
+
+      - alert: ReconciliationMismatch
+        expr: increase(reconciliation_mismatches_total{job="demo-worker"}[5m]) > 0
+        labels:
+          service: demo-worker
+          signal: data
+        annotations:
+          summary: Reconciliation found records that do not balance.
+          value: "{{ $value }} new mismatches in 5 minutes"

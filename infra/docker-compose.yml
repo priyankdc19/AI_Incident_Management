@@ -44,6 +44,8 @@ services:
       retries: 10
       start_period: 10s
     mem_limit: 512m
+    # Leave CPU for the rest of the stack when queries turn expensive (decision 27).
+    cpus: 2
 
   qdrant:
     image: qdrant/qdrant:v1.12.4
@@ -133,6 +135,22 @@ services:
       - "9090:9090"
     mem_limit: 384m
 
+  alertmanager:
+    image: prom/alertmanager:v0.28.1
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+    volumes:
+      - ./alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - alertmanager_data:/alertmanager
+    configs:
+      - source: alert_webhook_url
+        target: /etc/alertmanager/webhook_url
+    ports:
+      - "9093:9093"
+    mem_limit: 128m
+
   loki:
     image: grafana/loki:3.5.0
     restart: unless-stopped
@@ -159,7 +177,12 @@ services:
       - loki
     mem_limit: 256m
 
+configs:
+  alert_webhook_url:
+    content: ${ALERT_WEBHOOK_URL:-http://host.docker.internal:8000/alerts}
+
 volumes:
+  alertmanager_data:
   postgres_data:
   qdrant_data:
   app_logs:

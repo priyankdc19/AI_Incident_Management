@@ -79,3 +79,27 @@ Each entry: date · decision · why · alternatives considered.
     logs and internals are not collected; the API observes it through `dependency_*` metrics. The API (`:8001/metrics`)
     and worker (`:8004/metrics`) export separate registries, so neither publishes the other's metrics as zeros.
     Alternatives: Docker Loki logging driver (a plugin install on the host), reading log files from the MCP server only (no LogQL).
+26. **2026-12-18 · Alerts are API-wide, the load is open-loop and sized to the API's CPU.** `ApiHighLatency` and
+    `ApiHighErrorRate` aggregate all endpoints and carry only `service` and `signal` labels, so an alert says "the
+    API is slow", never where or why; finding the endpoint is the agent's job. Alertmanager reads its webhook URL
+    from a file that Compose fills from `ALERT_WEBHOOK_URL`. `scripts/load.py` sends Poisson arrivals at a target
+    rate from a seed (no Locust). The API is one uvicorn process and saturates one CPU core at about 200 requests/s;
+    past that a queue of open connections can make throughput collapse and not recover (a metastable failure), so
+    the default variable profile peaks at about 140/s, 175/s in bursts. Alternatives: per-endpoint alerts (they
+    would hand the agent the location), several uvicorn workers (per-process metrics need a multiprocess setup).
+27. **2026-12-18 · The demo API sheds load past 32 requests in progress, and Postgres is limited to 2 CPUs.**
+    Found in the 1.4 index test. At a steady 100 requests/s, dropping `ix_transactions_account_created` did not
+    show up as latency: within about two minutes the API locked up, `ApiUnavailable` fired instead of a latency or
+    error alert, and recreating the index did not bring it back (the container had to be restarted). Two causes:
+    (1) the API kept queueing requests for its worker threads long after their clients had given up (some were
+    answered after 240 s, memory reached 368 of 384 MB, health checks waited behind them); (2) the sequential
+    scans took Postgres to about 520% CPU, nearly the whole 6-CPU Docker VM, so requests also queued before
+    reaching the app, out of sight of its metrics. Fix: an async router dependency (`deps.admit`) answers 503 at
+    once when more than `MAX_IN_FLIGHT_REQUESTS` (default 32, below the 40 worker threads) are in progress, logged
+    with `rejected` and visible in `http_requests_in_flight`; `/health`, `/metrics` and `/admin/*` are never shed,
+    so scrapes and remediation reach an overloaded API. Postgres gets `cpus: 2`, so an expensive query plan
+    saturates the database, not the machine. Result (same test): transactions p95 16 ms → about 1.4 s, about 45% of
+    requests shed, `ApiHighErrorRate` firing 80 s after the drop, the API reachable throughout, and recreating the
+    index through the admin API recovering it within 30 s with no restart. Alternatives: a lower load rate for this
+    fault (fragile, near the collapse point), several uvicorn workers (per-process metrics), or treating "restart
+    the API" as part of the fix (it hides the real cause and makes the fault non-recoverable by its own fix).

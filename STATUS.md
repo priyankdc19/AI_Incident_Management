@@ -1,7 +1,7 @@
 # STATUS — IncidentPilot AI
 
 **Current phase:** Phase 1 — Demo financial app
-**Next task:** 1.3c — confirm CI is green on GitHub after the push, then 1.4 — Alerts and load (`docs/prompts/PHASE_01_DEMO_APP.md`).
+**Next task:** confirm CI is green on GitHub for the 1.4 push; that closes Phase 1. Then Phase 2 — Fault injection controller (`docs/prompts/PHASE_02_FAULT_INJECTION.md`).
 **Blockers:** none.
 
 Detailed per-task checklists and success criteria live at the bottom of each `docs/prompts/PHASE_*.md` file.
@@ -19,7 +19,7 @@ Detailed per-task checklists and success criteria live at the bottom of each `do
 
 ## Phase checklist
 - [x] **Phase 0 — Foundation** (1–2 days) · `PHASE_00_FOUNDATION.md` — 10 of 10 tasks done — success criteria met
-- [ ] **Phase 1 — Demo financial app** (4–5 days) · `PHASE_01_DEMO_APP.md` — tasks 1.1–1.3 done (CI run pending)
+- [ ] **Phase 1 — Demo financial app** (4–5 days) · `PHASE_01_DEMO_APP.md` — tasks 1.1–1.4 done; all success criteria met except CI green on the 1.4 push
 - [ ] **Phase 2 — Fault injection controller** (4 days) · `PHASE_02_FAULT_INJECTION.md`
 - [ ] **Phase 3 — Fault campaign + datasets** (4 days + overnight runs) · `PHASE_03_DATASETS.md`
 - [ ] **Phase 4 — MCP servers + Agentic RAG** (3 days) · `PHASE_04_MCP_RAG.md`
@@ -43,3 +43,4 @@ Detailed per-task checklists and success criteria live at the bottom of each `do
 - 2026-12-18 — 1.1 done: demo app API (companies, financials, transactions, transfers, jobs), admin API with the catalog actions, runtime config in Postgres with a control pool (decision 23), 8 flags with the connection-reuse path, Alembic migration, deterministic seed (2M transactions in about 5 s), 53 DB-backed tests (decision 24). Index effect measured: capacity about 300 → 75 req/s; p95 162 → 703 ms at 40 clients. Load script must be open-loop (1.4).
 - 2026-12-18 — 1.2 done: worker (8 runtime-adjustable slots, config validation and known-good marking, settlement ratios, watermark reconciliation, 60 s reconciliation scheduler), FX stub on :8003 with keyed delay/error control, `GET /api/fx/quote` with cached-rates and rounding-v2 flags, migration 0002 (job results). Seed fix: every company now has accounts in all five currencies. 85 tests pass; API + worker + stub smoke-tested together.
 - 2026-12-18 — 1.3 done: Prometheus metrics with the agreed names (API :8001, worker :8004, separate registries), JSON logs with trace ids, Dockerfile for the demo app, Compose services (setup, API, worker, FX stub, Prometheus, Loki, Alloy) with memory limits (about 0.7 GB idle), GitHub Actions CI with a Postgres service. Alloy instead of Promtail (decision 25).
+- 2026-12-18 — 1.4 done: 6 symptom-based Prometheus alerts, Alertmanager webhook from `ALERT_WEBHOOK_URL`, open-loop `scripts/load.py` (steady / variable / spike, seeded). Verified: `ApiUnavailable` fires about 11 s after the API stops and resolves on restart; 30 min of variable load fires nothing (p95 58 ms, 0 errors); stack about 1 GB. **Issue found in the index test:** at 100 requests/s, dropping the transactions index locked the API up (requests queued 240 s for worker threads, Postgres at 520% CPU starved the Docker VM), so `ApiUnavailable` fired instead of latency/error alerts and recreating the index did not recover it without a restart. That would have given Phase 2 a fault whose symptom was an outage and whose own fix did not work. **Changes:** the API now sheds load past 32 requests in progress (503 at once; health, metrics and admin never shed) and Postgres is limited to 2 CPUs (decision 27). Re-run: transactions p95 16 ms → about 1.4 s, about 45% of requests shed, `ApiHighErrorRate` fires within 80 s, the API stays reachable, and recreating the index recovers it within 30 s.

@@ -19,6 +19,7 @@ class Settings(BaseSettings):
     db_pool_size: int = 10
     db_pool_timeout: float = 5.0
     db_statement_timeout_ms: int = 10_000
+    max_in_flight_requests: int = 32
     worker_concurrency: int = 2
     reconciliation_interval_seconds: float = 60.0
     config_refresh_seconds: float = 5.0

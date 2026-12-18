@@ -1,0 +1,14 @@
+# Every alert goes to one webhook: IncidentPilot's POST /alerts (Phase 5).
+# The URL comes from ALERT_WEBHOOK_URL in .env; Compose writes it to the file below.
+route:
+  receiver: incidentpilot
+  group_by: [alertname, service]
+  group_wait: 10s
+  group_interval: 1m
+  repeat_interval: 1h
+
+receivers:
+  - name: incidentpilot
+    webhook_configs:
+      - url_file: /etc/alertmanager/webhook_url
+        send_resolved: true

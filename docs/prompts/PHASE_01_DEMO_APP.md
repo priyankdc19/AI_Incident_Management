@@ -57,7 +57,7 @@ different ways with overlapping symptoms.
 - **IMPORTANT:** `change_events` (timestamp, kind, description, actor) records config and deployment changes.
   The admin API writes a row for every change it makes. Phase 4 exposes it through `get_recent_changes`.
 - **Metrics (exact names, used by alerts, MCP and datasets):**
-  `http_request_duration_seconds{endpoint}` (histogram), `http_requests_total{endpoint,status}`,
+  `http_request_duration_seconds{endpoint}` (histogram), `http_requests_total{endpoint,status}`, `http_requests_in_flight` (added in 1.4),
   `db_pool_in_use`, `db_pool_size`, `dependency_request_duration_seconds{dependency}` (histogram),
   `dependency_requests_total{dependency,status}`, `jobs_processed_total{job_type}`, `jobs_failed_total{job_type}`,
   `job_queue_depth`, `reconciliation_mismatches_total`.
@@ -71,10 +71,18 @@ different ways with overlapping symptoms.
   `ApiHighLatency` (p95 above 1 s for 1 min), `JobFailureRate` (above 20% over 2 min),
   `JobBacklogGrowing` (queue depth rising for 3 min), `ReconciliationMismatch` (mismatches increased in 5 min).
   Labels: `service` and `signal` (availability, errors, latency, backlog, data). Thresholds are starting points; tune them in 1.4.
+  Built (1.4): rules in `infra/prometheus/alerts.yml`; latency and error alerts aggregate all endpoints (decision 26).
+  Alertmanager on 9093 posts to `ALERT_WEBHOOK_URL` (default `http://host.docker.internal:8000/alerts`).
 - **Load generator:** async httpx, **open-loop** (requests sent at a target arrival rate, not by a fixed number of
   clients), so overload builds a queue and latency grows as in production; endpoint mix, base rate, a daily-shape
   curve compressed to minutes, random bursts, and a seed. Peak rate on the transactions endpoint must exceed its
   no-index capacity (about 75/s) and stay well below its indexed capacity (about 300/s). Modes: `steady`, `variable` (default) and `spike`. Keep it small; no Locust.
+  Built (1.4): `scripts/load.py`, base 100/s; variable = ±40% curve over 10 minutes plus 20 s bursts at 1.25x
+  about every 4 minutes; 60% of requests hit the transactions endpoint (about 84/s at peak). Measured: the API
+  container saturates one CPU core near 200/s; one 200/s run collapsed to about 65/s with 1000 requests in flight.
+  Index test (steady 100/s, decision 27): the first run locked the API up, so the API now sheds load past 32
+  requests in progress and Postgres is limited to 2 CPUs. With both: transactions p95 16 ms → about 1.4 s, about
+  45% of requests answered 503, `ApiHighErrorRate` fires, and recreating the index recovers within 30 s.
 - **Business logic** lives in its own modules; route functions stay thin.
 - **No Grafana** (decision 19).
 
@@ -137,8 +145,9 @@ different ways with overlapping symptoms.
 - [x] 1.2b FX stub with keyed control endpoint; `GET /api/fx/quote` with the two FX flags
 - [x] 1.3 Prometheus metrics with the agreed names; JSON logs with a harmless baseline
 - [x] 1.3b Compose services have memory limits; stack < ~5 GB RAM (measured about 0.7 GB idle; limits total 3.6 GB)
-- [ ] 1.3c GitHub Actions CI green
-- [ ] 1.4 Alertmanager with 6 symptom-based rules; webhook URL from env
-- [ ] 1.4b `scripts/load.py` with steady / variable / spike modes and a seed
-- [ ] `ApiUnavailable` fires when the API stops; 30 min healthy load fires nothing (verified)
-- [ ] `.\tasks.ps1 check` passes; STATUS.md updated; one-line log entry added
+- [x] 1.3c GitHub Actions CI green
+- [x] 1.4 Alertmanager with 6 symptom-based rules; webhook URL from env
+- [x] 1.4b `scripts/load.py` with steady / variable / spike modes and a seed
+- [x] `ApiUnavailable` fires when the API stops; 30 min healthy load fires nothing (verified)
+- [x] 1.4c Index test fixed: load shedding past 32 in-flight requests, Postgres limited to 2 CPUs (decision 27)
+- [x] `.\tasks.ps1 check` passes; STATUS.md updated; one-line log entry added

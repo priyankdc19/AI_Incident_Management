@@ -1,7 +1,15 @@
-# Short intervals so alerts react within about a minute. Alert rules arrive in task 1.4.
+# Short intervals so alerts react within about a minute.
 global:
   scrape_interval: 5s
   evaluation_interval: 5s
+
+rule_files:
+  - alerts.yml
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["alertmanager:9093"]
 
 scrape_configs:
   - job_name: demo-api

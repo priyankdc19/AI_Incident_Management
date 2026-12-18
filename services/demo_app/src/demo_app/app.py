@@ -22,6 +22,7 @@ from demo_app.metrics import (
     API_REGISTRY,
     DB_POOL_IN_USE,
     DB_POOL_SIZE,
+    HTTP_IN_FLIGHT,
     HTTP_REQUEST_DURATION,
     HTTP_REQUESTS,
 )
@@ -83,23 +84,28 @@ async def _observe(
             if response.status_code >= 400
             else logging.INFO
         )
+        fields = {
+            "endpoint": endpoint,
+            "status": response.status_code,
+            "duration_ms": round(duration * 1000, 1),
+        }
+        if getattr(request.state, "shed", False):
+            fields["rejected"] = "too many requests in progress"
         logger.log(
             level,
             "%s %s %s",
             request.method,
             request.url.path,
             response.status_code,
-            extra={
-                "fields": {
-                    "endpoint": endpoint,
-                    "status": response.status_code,
-                    "duration_ms": round(duration * 1000, 1),
-                }
-            },
+            extra={"fields": fields},
         )
     response.headers["X-Request-ID"] = trace_id
     trace_id_var.reset(token)
     return response
+
+
+def _health() -> dict[str, str]:
+    return {"status": "ok"}
 
 
 def _metrics() -> Response:
@@ -126,6 +132,8 @@ def create_app(
         fx_client = FxClient(settings.fx_base_url, settings.fx_timeout_seconds, fx_transport)
         app.state.settings, app.state.db, app.state.config = settings, db, config
         app.state.fx_client, app.state.rate_cache = fx_client, RateCache()
+        app.state.in_flight = 0
+        HTTP_IN_FLIGHT.set_function(lambda: app.state.in_flight)
         DB_POOL_IN_USE.set_function(db.checked_out)
         DB_POOL_SIZE.set_function(lambda: db.pool_size)
         yield
@@ -136,6 +144,7 @@ def create_app(
     app = FastAPI(title="Financial Data API", lifespan=lifespan)
     app.include_router(api.router)
     app.include_router(admin_api.router)
+    app.add_api_route("/health", _health)
     app.add_api_route("/metrics", _metrics, include_in_schema=False)
     app.middleware("http")(_observe)
     app.add_exception_handler(PoolTimeoutError, _pool_timeout)

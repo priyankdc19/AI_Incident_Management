@@ -21,12 +21,12 @@ switch ($Task) {
     "sync"      { Invoke-Step "uv sync" { uv sync } }
     "lint"      { Invoke-Step "ruff check" { uv run ruff check . } }
     "format"    { Invoke-Step "ruff format" { uv run ruff format . } }
-    "typecheck" { Invoke-Step "mypy" { uv run mypy services } }
+    "typecheck" { Invoke-Step "mypy" { uv run mypy services scripts } }
     "test"      { Invoke-Step "pytest" { uv run pytest } }
     "check" {
         Invoke-Step "ruff check"   { uv run ruff check . }
         Invoke-Step "ruff format"  { uv run ruff format --check . }
-        Invoke-Step "mypy"         { uv run mypy services }
+        Invoke-Step "mypy"         { uv run mypy services scripts }
         Invoke-Step "pytest"       { uv run pytest }
         Write-Host "All checks passed." -ForegroundColor Green
     }
