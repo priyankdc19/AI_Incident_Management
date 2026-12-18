@@ -9,6 +9,7 @@ from fastapi import Depends, Header, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
 from demo_app.db import Database
+from demo_app.fx import FxClient, RateCache
 from demo_app.runtime_config import CONNECTION_REUSE_FLAG, RuntimeConfig
 from demo_app.settings import Settings
 
@@ -24,6 +25,14 @@ def get_db(request: Request) -> Database:
 
 def get_config(request: Request) -> RuntimeConfig:
     return cast(RuntimeConfig, request.app.state.config)
+
+
+def get_fx_client(request: Request) -> FxClient:
+    return cast(FxClient, request.app.state.fx_client)
+
+
+def get_rate_cache(request: Request) -> RateCache:
+    return cast(RateCache, request.app.state.rate_cache)
 
 
 def get_session(
@@ -52,3 +61,5 @@ SessionDep = Annotated[Session, Depends(get_session)]
 DatabaseDep = Annotated[Database, Depends(get_db)]
 ConfigDep = Annotated[RuntimeConfig, Depends(get_config)]
 ActorDep = Annotated[str, Depends(get_actor)]
+FxClientDep = Annotated[FxClient, Depends(get_fx_client)]
+RateCacheDep = Annotated[RateCache, Depends(get_rate_cache)]

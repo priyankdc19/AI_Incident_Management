@@ -46,6 +46,14 @@ different ways with overlapping symptoms.
   rounding change that fails quotes for some currencies. `fx_cached_rates` switches quotes to cached rates. Switching
   the connection-reuse flag off releases the connections that path holds.
 - **FX stub:** returns rates; has a control endpoint (key from env) to add delay or an error rate. Only the fault controller uses that endpoint.
+- **Quote endpoint (built in 1.2):** live rates from the stub (502 on provider error, 504 on timeout) and an in-memory
+  cache of the last good rates; `fx_cached_rates` serves from that cache (503 if it is empty). `fx_rounding_v2` uses a
+  minor-units table that lacks JPY and CHF, so those quotes fail with a 500 and a `KeyError` in the logs.
+- **Worker (built in 1.2):** 8 slots, of which the first `worker_concurrency` take jobs, so concurrency changes at
+  runtime. Every job validates the current worker config; a version under which a job succeeds is marked known good.
+  Settlement computes ratios over `lookback_quarters`; reconciliation checks rows since the last watermark (invalid
+  amounts or kinds, unbalanced transfers) under an advisory lock. The worker also enqueues a reconciliation job every
+  60 s, so a paused worker builds a backlog.
 - **IMPORTANT:** `change_events` (timestamp, kind, description, actor) records config and deployment changes.
   The admin API writes a row for every change it makes. Phase 4 exposes it through `get_recent_changes`.
 - **Metrics (exact names, used by alerts, MCP and datasets):**
@@ -122,8 +130,8 @@ different ways with overlapping symptoms.
 - [x] 1.1d Feature flags (8; connection-reuse path built; FX flags take effect in 1.2)
 - [x] 1.1e `change_events` written by every admin change
 - [x] 1.1f Index effect measured under load and recorded
-- [ ] 1.2 Worker (settlement, reconciliation, concurrency, config history) with tests
-- [ ] 1.2b FX stub with keyed control endpoint; `GET /api/fx/quote` with the two FX flags
+- [x] 1.2 Worker (settlement, reconciliation, concurrency, config history) with tests
+- [x] 1.2b FX stub with keyed control endpoint; `GET /api/fx/quote` with the two FX flags
 - [ ] 1.3 Prometheus metrics with the agreed names; JSON logs with a harmless baseline
 - [ ] 1.3b Compose services have memory limits; stack < ~5 GB RAM
 - [ ] 1.3c GitHub Actions CI green

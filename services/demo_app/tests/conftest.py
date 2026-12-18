@@ -9,7 +9,7 @@ from sqlalchemy import Engine, create_engine, text
 
 from demo_app.__main__ import migrate
 from demo_app.app import create_app
-from demo_app.seed import SeedSizes, seed
+from demo_app.seed import FEATURE_FLAGS, SeedSizes, seed
 from demo_app.settings import Settings
 
 TEST_DATABASE = "demo_app_test"
@@ -49,6 +49,22 @@ def engine(settings: Settings) -> Iterator[Engine]:
 def client(settings: Settings, engine: Engine) -> Iterator[TestClient]:
     with TestClient(create_app(settings)) as test_client:
         yield test_client
+
+
+@pytest.fixture
+def reset_runtime_state(engine: Engine) -> Iterator[None]:
+    """Undo config, flag, worker-config and job changes a test made."""
+    yield
+    with engine.begin() as conn:
+        conn.execute(text("DELETE FROM service_config"))
+        conn.execute(text("DELETE FROM processing_jobs"))
+        conn.execute(text("DELETE FROM worker_config_versions WHERE id > 1"))
+        conn.execute(text("UPDATE worker_config_versions SET known_good = true WHERE id = 1"))
+        for name, (enabled, _) in FEATURE_FLAGS.items():
+            conn.execute(
+                text("UPDATE feature_flags SET enabled = :enabled WHERE name = :name"),
+                {"enabled": enabled, "name": name},
+            )
 
 
 @pytest.fixture

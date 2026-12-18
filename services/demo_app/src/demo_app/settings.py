@@ -20,7 +20,11 @@ class Settings(BaseSettings):
     db_pool_timeout: float = 5.0
     db_statement_timeout_ms: int = 10_000
     worker_concurrency: int = 2
+    reconciliation_interval_seconds: float = 60.0
     config_refresh_seconds: float = 5.0
+
+    fx_base_url: str = "http://127.0.0.1:8003"
+    fx_timeout_seconds: float = 10.0
 
     demo_admin_api_key: SecretStr = SecretStr("")
     demo_api_host: str = "127.0.0.1"

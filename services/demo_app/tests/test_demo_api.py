@@ -55,7 +55,7 @@ def _balance(response_body: dict[str, dict[str, str]], key: str) -> Decimal:
 
 
 def test_transfer_moves_money(client: TestClient) -> None:
-    # Accounts 1 and 6 share a currency (currency repeats every 5 accounts).
+    # With 10 test companies, accounts 1-9 are USD and 10-19 are EUR.
     first = client.post(
         "/api/transfers", json={"from_account_id": 1, "to_account_id": 6, "amount": "10.00"}
     ).json()
@@ -70,7 +70,7 @@ def test_transfer_moves_money(client: TestClient) -> None:
 
 def test_transfer_currency_mismatch(client: TestClient) -> None:
     response = client.post(
-        "/api/transfers", json={"from_account_id": 1, "to_account_id": 2, "amount": "1.00"}
+        "/api/transfers", json={"from_account_id": 1, "to_account_id": 15, "amount": "1.00"}
     )
     assert response.status_code == 422
 

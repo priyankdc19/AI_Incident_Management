@@ -85,6 +85,7 @@ class JobOut(OrmModel):
     status: str
     attempts: int
     error: str | None
+    result: dict[str, Any] | None
     created_at: datetime
     started_at: datetime | None
     finished_at: datetime | None

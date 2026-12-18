@@ -39,7 +39,7 @@ DEFAULT_WORKER_CONFIG = {
     "batch_size": 50,
     "ratio_precision": 4,
     "settlement_currency": "USD",
-    "max_retries": 3,
+    "lookback_quarters": 4,
 }
 
 TABLES = (
@@ -108,7 +108,7 @@ def _seed_accounts_and_transactions(conn: Connection, sizes: SeedSizes) -> None:
             """
             INSERT INTO accounts (company_id, currency, balance)
             SELECT (i % :companies) + 1,
-                   (ARRAY['USD', 'EUR', 'GBP', 'CHF', 'JPY'])[(i % 5) + 1],
+                   (ARRAY['USD', 'EUR', 'GBP', 'CHF', 'JPY'])[((i / :companies) % 5) + 1],
                    10000 + (i * 7919 % 1000000) / 100.0
             FROM generate_series(1, :accounts) AS i
             ORDER BY i

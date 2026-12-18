@@ -28,6 +28,7 @@ uv sync
 uv run --env-file .env python scripts/check_health.py
 uv run python -m demo_app migrate    # demo app schema
 uv run python -m demo_app seed       # deterministic data, about 2 million transactions
+uv run python -m demo_app serve      # API on :8001 (also: worker, fx-stub on :8003)
 .\tasks.ps1 check           # lint, types, tests
 ```
 

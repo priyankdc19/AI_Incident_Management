@@ -20,6 +20,8 @@ POOL_SIZE_KEY = "db_pool_size"
 POOL_TIMEOUT_KEY = "db_pool_timeout"
 WORKER_CONCURRENCY_KEY = "worker_concurrency"
 CONNECTION_REUSE_FLAG = "conn_reuse_v2"
+FX_CACHED_RATES_FLAG = "fx_cached_rates"
+FX_ROUNDING_V2_FLAG = "fx_rounding_v2"
 
 
 class RuntimeConfig:

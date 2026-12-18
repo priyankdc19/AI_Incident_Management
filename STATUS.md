@@ -1,7 +1,7 @@
 # STATUS — IncidentPilot AI
 
 **Current phase:** Phase 1 — Demo financial app
-**Next task:** 1.2 — Worker and FX stub (`docs/prompts/PHASE_01_DEMO_APP.md`).
+**Next task:** 1.3 — Metrics, logs and CI (`docs/prompts/PHASE_01_DEMO_APP.md`).
 **Blockers:** none.
 
 Detailed per-task checklists and success criteria live at the bottom of each `docs/prompts/PHASE_*.md` file.
@@ -19,7 +19,7 @@ Detailed per-task checklists and success criteria live at the bottom of each `do
 
 ## Phase checklist
 - [x] **Phase 0 — Foundation** (1–2 days) · `PHASE_00_FOUNDATION.md` — 10 of 10 tasks done — success criteria met
-- [ ] **Phase 1 — Demo financial app** (4–5 days) · `PHASE_01_DEMO_APP.md` — task 1.1 done
+- [ ] **Phase 1 — Demo financial app** (4–5 days) · `PHASE_01_DEMO_APP.md` — tasks 1.1–1.2 done
 - [ ] **Phase 2 — Fault injection controller** (4 days) · `PHASE_02_FAULT_INJECTION.md`
 - [ ] **Phase 3 — Fault campaign + datasets** (4 days + overnight runs) · `PHASE_03_DATASETS.md`
 - [ ] **Phase 4 — MCP servers + Agentic RAG** (3 days) · `PHASE_04_MCP_RAG.md`
@@ -41,3 +41,4 @@ Detailed per-task checklists and success criteria live at the bottom of each `do
 - 2026-12-18 — Robustness changes after the project review: symptom-based alerts, 12-fault catalog with confusable groups and no-action cases, inject–fix–recover label checks, noise and decoy changes, 4 MCP servers with live/replay sources, datasets from recorded real runs, baselines/ablations/intervals, no Docker socket in remediation, Grafana dropped, CI from Phase 1. Decisions 14–21; SPEC, ARCHITECTURE, TECH_STACK, AGENTS, README and phase plans 1–8 updated.
 - 2026-12-18 — Added optional Phase 9 (improvement agent): failure-pattern reports, gated prompt/runbook proposals as PRs, protected paths, owner merges. Decision 22; SPEC section 9, AGENTS, ARCHITECTURE updated.
 - 2026-12-18 — 1.1 done: demo app API (companies, financials, transactions, transfers, jobs), admin API with the catalog actions, runtime config in Postgres with a control pool (decision 23), 8 flags with the connection-reuse path, Alembic migration, deterministic seed (2M transactions in about 5 s), 53 DB-backed tests (decision 24). Index effect measured: capacity about 300 → 75 req/s; p95 162 → 703 ms at 40 clients. Load script must be open-loop (1.4).
+- 2026-12-18 — 1.2 done: worker (8 runtime-adjustable slots, config validation and known-good marking, settlement ratios, watermark reconciliation, 60 s reconciliation scheduler), FX stub on :8003 with keyed delay/error control, `GET /api/fx/quote` with cached-rates and rounding-v2 flags, migration 0002 (job results). Seed fix: every company now has accounts in all five currencies. 85 tests pass; API + worker + stub smoke-tested together.

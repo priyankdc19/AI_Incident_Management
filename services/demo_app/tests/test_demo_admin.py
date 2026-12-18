@@ -18,17 +18,7 @@ BLOCKER_ROLE = "demo_test_blocker"
 BLOCKER_PASSWORD = "blocker-test-password"  # noqa: S105 - throwaway role in the test database
 
 
-@pytest.fixture(autouse=True)
-def reset_runtime_state(engine: Engine) -> Iterator[None]:
-    yield
-    with engine.begin() as conn:
-        conn.execute(text("DELETE FROM service_config"))
-        conn.execute(text("DELETE FROM worker_config_versions WHERE id > 1"))
-        for name, (enabled, _) in FEATURE_FLAGS.items():
-            conn.execute(
-                text("UPDATE feature_flags SET enabled = :enabled WHERE name = :name"),
-                {"enabled": enabled, "name": name},
-            )
+pytestmark = pytest.mark.usefixtures("reset_runtime_state")
 
 
 def _db(client: TestClient) -> Database:

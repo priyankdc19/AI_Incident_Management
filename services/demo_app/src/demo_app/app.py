@@ -4,6 +4,7 @@ import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
+import httpx
 import psycopg.errors
 from fastapi import FastAPI, Request, status
 from fastapi.responses import JSONResponse
@@ -12,6 +13,7 @@ from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 
 from demo_app import admin_api, api
 from demo_app.db import Database
+from demo_app.fx import FxClient, RateCache
 from demo_app.runtime_config import ConfigWatcher, RuntimeConfig
 from demo_app.settings import Settings
 
@@ -38,7 +40,9 @@ async def _database_error(_request: Request, exc: Exception) -> JSONResponse:
     )
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(
+    settings: Settings | None = None, fx_transport: httpx.BaseTransport | None = None
+) -> FastAPI:
     settings = settings or Settings()
 
     @asynccontextmanager
@@ -53,9 +57,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         config.refresh()
         watcher = ConfigWatcher(config, settings.config_refresh_seconds)
         watcher.start()
+        fx_client = FxClient(settings.fx_base_url, settings.fx_timeout_seconds, fx_transport)
         app.state.settings, app.state.db, app.state.config = settings, db, config
+        app.state.fx_client, app.state.rate_cache = fx_client, RateCache()
         yield
         watcher.stop()
+        fx_client.close()
         db.dispose()
 
     app = FastAPI(title="Financial Data API", lifespan=lifespan)
