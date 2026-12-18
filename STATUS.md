@@ -1,10 +1,12 @@
 # STATUS — IncidentPilot AI
 
-**Current phase:** Phase 1 — Demo financial app
-**Next task:** confirm CI is green on GitHub for the 1.4 push; that closes Phase 1. Then Phase 2 — Fault injection controller (`docs/prompts/PHASE_02_FAULT_INJECTION.md`).
+**Current phase:** Phase 2 — Fault injection controller
+**Next task:** Phase 2 — Fault injection controller, task 2.1 (`docs/prompts/PHASE_02_FAULT_INJECTION.md`).
 **Blockers:** none.
 
 Detailed per-task checklists and success criteria live at the bottom of each `docs/prompts/PHASE_*.md` file.
+
+Estimates for Phases 2–9 were revised on 2026-12-18 (see log); the phase files keep the original estimates.
 
 ## Environment check (2026-12-17)
 - [x] Git 2.56.1
@@ -18,16 +20,16 @@ Detailed per-task checklists and success criteria live at the bottom of each `do
 - [x] OpenRouter key in `.env`
 
 ## Phase checklist
-- [x] **Phase 0 — Foundation** (1–2 days) · `PHASE_00_FOUNDATION.md` — 10 of 10 tasks done — success criteria met
-- [ ] **Phase 1 — Demo financial app** (4–5 days) · `PHASE_01_DEMO_APP.md` — tasks 1.1–1.4 done; all success criteria met except CI green on the 1.4 push
-- [ ] **Phase 2 — Fault injection controller** (4 days) · `PHASE_02_FAULT_INJECTION.md`
-- [ ] **Phase 3 — Fault campaign + datasets** (4 days + overnight runs) · `PHASE_03_DATASETS.md`
-- [ ] **Phase 4 — MCP servers + Agentic RAG** (3 days) · `PHASE_04_MCP_RAG.md`
-- [ ] **Phase 5 — LangGraph agents + memory** (4 days) · `PHASE_05_AGENTS_MEMORY.md`
-- [ ] **Phase 6 — Harness + human-in-the-loop** (3 days) · `PHASE_06_HARNESS_HITL.md`
-- [ ] **Phase 7 — Evaluation + Langfuse** (4 days) · `PHASE_07_EVALUATION.md`
-- [ ] **Phase 8 — React dashboard + demo** (3 days) · `PHASE_08_DASHBOARD_DEMO.md`
-- [ ] **Phase 9 — Improvement agent (optional)** (3–4 days) · `PHASE_09_IMPROVEMENT_AGENT.md`
+- [x] **Phase 0 — Foundation** (estimated 1–2 days, took about 1 day) · `PHASE_00_FOUNDATION.md` — 10 of 10 tasks done — success criteria met
+- [x] **Phase 1 — Demo financial app** (estimated 4–5 days, took about 6 hours) · `PHASE_01_DEMO_APP.md` — tasks 1.1–1.4 done — success criteria met
+- [ ] **Phase 2 — Fault injection controller** (1 day) · `PHASE_02_FAULT_INJECTION.md`
+- [ ] **Phase 3 — Fault campaign + datasets** (1 day + about 20 h of machine time over 2–3 nights) · `PHASE_03_DATASETS.md`
+- [ ] **Phase 4 — MCP servers + Agentic RAG** (1 day) · `PHASE_04_MCP_RAG.md`
+- [ ] **Phase 5 — LangGraph agents + memory** (1–2 days; prompt tuning) · `PHASE_05_AGENTS_MEMORY.md`
+- [ ] **Phase 6 — Harness + human-in-the-loop** (1 day) · `PHASE_06_HARNESS_HITL.md`
+- [ ] **Phase 7 — Evaluation + Langfuse** (1–2 days + evaluation run time) · `PHASE_07_EVALUATION.md`
+- [ ] **Phase 8 — React dashboard + demo** (1 day) · `PHASE_08_DASHBOARD_DEMO.md`
+- [ ] **Phase 9 — Improvement agent (optional)** (1 day) · `PHASE_09_IMPROVEMENT_AGENT.md`
 
 ## Log
 - 2026-12-17 — Phase 0 started. Created repo, AGENTS.md/CLAUDE.md, MASTER_PROMPT, ARCHITECTURE, DECISIONS, all phase prompt files, .gitignore, .env.example. Verified local toolchain.
@@ -44,3 +46,5 @@ Detailed per-task checklists and success criteria live at the bottom of each `do
 - 2026-12-18 — 1.2 done: worker (8 runtime-adjustable slots, config validation and known-good marking, settlement ratios, watermark reconciliation, 60 s reconciliation scheduler), FX stub on :8003 with keyed delay/error control, `GET /api/fx/quote` with cached-rates and rounding-v2 flags, migration 0002 (job results). Seed fix: every company now has accounts in all five currencies. 85 tests pass; API + worker + stub smoke-tested together.
 - 2026-12-18 — 1.3 done: Prometheus metrics with the agreed names (API :8001, worker :8004, separate registries), JSON logs with trace ids, Dockerfile for the demo app, Compose services (setup, API, worker, FX stub, Prometheus, Loki, Alloy) with memory limits (about 0.7 GB idle), GitHub Actions CI with a Postgres service. Alloy instead of Promtail (decision 25).
 - 2026-12-18 — 1.4 done: 6 symptom-based Prometheus alerts, Alertmanager webhook from `ALERT_WEBHOOK_URL`, open-loop `scripts/load.py` (steady / variable / spike, seeded). Verified: `ApiUnavailable` fires about 11 s after the API stops and resolves on restart; 30 min of variable load fires nothing (p95 58 ms, 0 errors); stack about 1 GB. **Issue found in the index test:** at 100 requests/s, dropping the transactions index locked the API up (requests queued 240 s for worker threads, Postgres at 520% CPU starved the Docker VM), so `ApiUnavailable` fired instead of latency/error alerts and recreating the index did not recover it without a restart. That would have given Phase 2 a fault whose symptom was an outage and whose own fix did not work. **Changes:** the API now sheds load past 32 requests in progress (503 at once; health, metrics and admin never shed) and Postgres is limited to 2 CPUs (decision 27). Re-run: transactions p95 16 ms → about 1.4 s, about 45% of requests shed, `ApiHighErrorRate` fires within 80 s, the API stays reachable, and recreating the index recovers it within 30 s.
+- 2026-12-18 — CI green on GitHub for the 1.4 push (run 50296468659). Phase 1 complete.
+- 2026-12-18 — Estimates revised: Phases 0–1 took about 1 day and 6 hours against 1–2 and 4–5 days, because the original estimates assumed a solo developer writing and learning everything. Coding phases cut to about 1 day each; machine time (Phase 3 fault runs, about 20 h) and result-driven tuning (Phases 5 and 7) are kept with a margin. Total about 8–10 working days plus 2–3 nights of runs, down from about 30 days.

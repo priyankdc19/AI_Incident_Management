@@ -1,6 +1,6 @@
 # Understanding the demo app (System A)
 
-Written 2026-12-18, updated after Phase 1 task 1.3 (metrics, logs, Docker containers and CI).
+Written 2026-12-18, updated after Phase 1 task 1.4 (alerts, load script, load shedding). Phase 1 is complete.
 
 This explains what the demo app is, how it works, what it is built with, and, most importantly, why each part
 exists. You do not need finance knowledge. You do need to
@@ -35,8 +35,9 @@ a believable business application. The numbers do not need to be financially mea
                                                                     (settlement and
                                                                      reconciliation jobs)
 
- Observability (task 1.3):
+ Observability (tasks 1.3 and 1.4):
    Prometheus :9090  --reads /metrics every 5 s-->  API :8001/metrics, worker :8004/metrics
+   Prometheus  --alert rules fire-->  Alertmanager :9093  --webhook-->  IncidentPilot :8000/alerts (Phase 5)
    API and worker  --write JSON log files-->  shared volume  --Alloy reads-->  Loki :3100
 ```
 
@@ -49,7 +50,7 @@ Everything runs as Docker containers in one Compose project called `incidentpilo
 
 | Container | What it does | Memory limit |
 |---|---|---|
-| `postgres` | Stores all data (databases `demo_app` and `incidentpilot`) | 512 MB |
+| `postgres` | Stores all data (databases `demo_app` and `incidentpilot`); also limited to 2 CPUs (section 8.11) | 512 MB |
 | `qdrant` | Vector database for RAG (used from Phase 4) | 1 GB |
 | `demo-setup` | Runs once at start: applies migrations, seeds if the database is empty, then exits | 256 MB |
 | `demo-api` | Public API and admin API on port 8001 | 384 MB |
@@ -58,8 +59,9 @@ Everything runs as Docker containers in one Compose project called `incidentpilo
 | `prometheus` | Collects and stores metrics on port 9090 | 384 MB |
 | `loki` | Stores log lines on port 3100 | 384 MB |
 | `alloy` | Reads the app's log files and sends them to Loki | 256 MB |
+| `alertmanager` | Receives firing alerts from Prometheus and posts them to a webhook, on port 9093 | 128 MB |
 
-The whole stack uses about 0.7 GB when idle. Memory limits stop one container from starving the others on your
+The whole stack uses about 0.7 GB when idle and about 1 GB under load. Memory limits stop one container from starving the others on your
 16 GB laptop.
 
 All the containers for the demo app (API, worker, FX stub, setup) use the same image, built from
@@ -96,9 +98,10 @@ You can still run the pieces outside Docker for debugging. Stop the matching con
 | **Prometheus** | Metrics database | Reads every `/metrics` page every 5 seconds and stores the numbers over time; alerts are rules over them |
 | **Loki** | Log database | Stores log lines with labels (`service`, `level`) so they can be searched |
 | **Grafana Alloy** | Log shipper | Reads the app's log files and pushes them to Loki |
+| **Alertmanager** | Alert router | Groups firing alerts and sends them (and later "resolved") to a webhook URL |
 | **Docker + Compose** | Containers | Every service runs in its own container with a memory limit; one command starts all |
 | **GitHub Actions** | CI | Runs ruff, mypy and pytest on every push, with its own throwaway Postgres |
-| **pytest** | Test runner | 93 tests against a throwaway `demo_app_test` database |
+| **pytest** | Test runner | 100 tests against a throwaway `demo_app_test` database |
 
 ## 4. Where the code lives
 
@@ -114,12 +117,12 @@ All code is in `services/demo_app/src/demo_app/`.
 | `api.py` | Public routes (thin: they call `banking.py` and `fx.py`) |
 | `admin_ops.py` | The admin actions (exactly the remediation catalog) |
 | `admin_api.py` | Admin routes, protected by the `X-Admin-Key` header |
-| `deps.py` | FastAPI dependencies: database session, config, admin key check, actor header |
+| `deps.py` | FastAPI dependencies: load shedding (`admit`), database session, config, admin key check, actor header |
 | `fx.py` | FX quotes: calling the provider, caching rates, rounding |
 | `fx_stub.py` | The fake FX provider app |
 | `worker.py` | The background worker |
 | `seed.py` | Deterministic seed data and the list of feature flags |
-| `app.py` | Builds the FastAPI app, starts and stops engines, maps database errors to responses, and the request middleware (trace id, metrics, one log line per request) |
+| `app.py` | Builds the FastAPI app, starts and stops engines, maps database errors to responses, `/health` and `/metrics`, and the request middleware (trace id, metrics, one log line per request) |
 | `metrics.py` | Every metric definition, in two registries (API and worker) |
 | `logging_setup.py` | JSON log format, the trace id, and writing to stdout and a log file |
 | `__main__.py` | The command line (`setup`, `migrate`, `seed`, `serve`, `worker`, `fx-stub`) |
@@ -131,10 +134,13 @@ Tests are in `services/demo_app/tests/`. Outside the package:
 |---|---|
 | `services/demo_app/Dockerfile` | Builds the one image used by the API, worker, stub and setup containers |
 | `infra/docker-compose.yml` | Defines every container, port, volume and memory limit |
-| `infra/prometheus/prometheus.yml` | Which `/metrics` pages Prometheus reads, and how often |
+| `infra/prometheus/prometheus.yml` | Which `/metrics` pages Prometheus reads, how often, and where to send alerts |
+| `infra/prometheus/alerts.yml` | The six alert rules (section 10) |
+| `infra/alertmanager/alertmanager.yml` | How alerts are grouped and the webhook they go to |
 | `infra/loki/loki.yml` | Loki storage and 3-day retention |
 | `infra/alloy/config.alloy` | Which log files Alloy reads and which labels it adds |
 | `.github/workflows/ci.yml` | The CI pipeline |
+| `scripts/load.py` | The load generator (section 10.3); its tests are in `scripts/tests/` |
 
 ## 5. The data
 
@@ -160,7 +166,7 @@ Try these at http://127.0.0.1:8001/docs while the stack is running.
 
 | Endpoint | What it does | Fault it relates to |
 |---|---|---|
-| `GET /health` | Liveness check, no database | `api_down` (it stops answering) |
+| `GET /health` | Liveness check, no database, never shed | `api_down` (it stops answering) |
 | `GET /api/companies` | List companies | Pool faults (needs a connection) |
 | `GET /api/financials/{id}` | A company's quarterly reports | Pool faults |
 | `GET /api/accounts/{id}/transactions` | Latest transactions of an account (uses the index) | `missing_index` |
@@ -174,7 +180,8 @@ Error codes you will see:
 - **409:** insufficient funds.
 - **422:** invalid input.
 - **502:** the FX provider failed.
-- **503:** the database pool was busy or the database timed out.
+- **503:** the database pool was busy, the database timed out, or the API shed the request because too many were
+  already in progress (section 8.10).
 - **504:** the FX provider timed out.
 - **500:** a bug, for example the rounding flag.
 
@@ -234,8 +241,10 @@ These matter more than any financial term. Each one is a common real-world cause
 - **What it is:** a lookup structure, like the index at the back of a book. `ix_transactions_account_created` lets Postgres find one account's latest transactions in 0.2 ms.
 - **Without it:** Postgres reads all 2 million rows (a "sequential scan"), about 29 ms per query using 3 CPU workers.
 - **Measured effect:** endpoint capacity drops from about 300 to about 75 requests per second.
+- **Under the load script (task 1.4, 100 requests/s):** the endpoint's p95 goes from 16 ms to about 1.4 s, and about
+  45% of all requests are shed with a 503 (section 8.10). `ApiHighErrorRate` fires about 80 seconds after the drop.
 - **When it shows:** only under load. That's realistic: missing indexes often pass tests and only hurt in production.
-- **Fix:** recreate the index (1–3 seconds).
+- **Fix:** recreate the index (1–3 seconds when idle, about 15 seconds under load). The API recovers within 30 s.
 
 ### 8.4 Row locks and lock contention
 - **Why transfers lock rows:** a transfer locks both account rows (`SELECT ... FOR UPDATE`) so two transfers cannot corrupt a balance. It always locks the lower account id first, so two transfers can never deadlock.
@@ -289,6 +298,25 @@ forever and turns them into visible errors (503).
   An advisory lock makes sure two reconciliations never run at once.
 - **Scheduling:** the worker queues a reconciliation job every 60 seconds. If the worker is paused, jobs pile up: that's the `JobBacklogGrowing` symptom.
 
+### 8.10 Load shedding (added in task 1.4)
+- **The idea:** when a service is already as busy as it can usefully be, it is better to say "no" at once to extra
+  requests (a fast 503) than to let them wait in a queue. Real services do this to protect themselves.
+- **How ours works:** the dependency `admit` in `deps.py` counts requests in progress. Past
+  `MAX_IN_FLIGHT_REQUESTS` (32) it answers 503 immediately and the log line gets
+  `"rejected": "too many requests in progress"`. The count is published as `http_requests_in_flight`.
+- **Why 32:** the API runs normal (non-async) endpoints on a pool of 40 worker threads. Keeping the limit below 40
+  means there is always a free thread for health checks, metrics and admin calls.
+- **Never shed:** `/health`, `/metrics` and `/admin/*`. Prometheus must keep seeing an overloaded API, and a fix must
+  still be applicable while the API is under pressure.
+- **On a healthy day** it never triggers: the 30-minute quiet test peaked at 7 requests in progress.
+
+### 8.11 Why Postgres is limited to 2 CPUs (added in task 1.4)
+- The Docker VM has 6 CPUs. Without the index, Postgres scanned so hard that it used about 520% CPU, nearly all of
+  them, and starved everything else, including the network path into the API.
+- With `cpus: 2` in Compose, an expensive query plan saturates the database, not the whole machine. The slowness
+  then shows up where the agent can see it: in the API's metrics and logs.
+- Section 10.4 tells the full story of how this was found.
+
 ## 9. Observability: how the app reports what it is doing
 
 IncidentPilot will never be told what is wrong. Everything it learns comes from what the app reports: **metrics**
@@ -317,6 +345,7 @@ The metric names are fixed: alerts, MCP tools and datasets all depend on them.
 |---|---|---|---|
 | `http_request_duration_seconds{endpoint}` | Histogram | API | How long requests take, per endpoint |
 | `http_requests_total{endpoint,status}` | Counter | API | How many requests, per endpoint and status code |
+| `http_requests_in_flight` | Gauge | API | Requests being served right now (the load-shedding count) |
 | `db_pool_in_use` | Gauge | API | Connections currently borrowed from the request pool |
 | `db_pool_size` | Gauge | API | The configured pool size |
 | `dependency_request_duration_seconds{dependency}` | Histogram | API | How long calls to the FX provider take |
@@ -349,8 +378,8 @@ db_pool_in_use / db_pool_size                                   # how full the p
   - unexpected exceptions with `error_type` and `stack`, for example the `KeyError` from the rounding flag;
   - FX provider failures and timeouts;
   - worker jobs done or failed (with the reason), and reconciliation mismatches.
-- **Harmless warnings are normal.** A real system always has some 4xx warnings. The load script (task 1.4) will
-  send a few invalid requests on purpose, so the agent has to tell normal noise from real trouble.
+- **Harmless warnings are normal.** A real system always has some 4xx warnings. The load script sends about 3%
+  invalid requests on purpose (404s and 422s), so the agent has to tell normal noise from real trouble.
 - **The path a log line takes:**
   1. the API and worker write each line to stdout and to a file on a shared Docker volume (`app_logs`);
   2. **Alloy** reads new lines from those files, labels them by `service` and `level`, and sends them to Loki;
@@ -370,7 +399,7 @@ http://127.0.0.1:3100/loki/api/v1/query_range?query={service="demo-api"}
 | `api_down` | Prometheus cannot reach `demo-api` (`up == 0`) |
 | `db_pool_too_small` | `db_pool_in_use` stuck at a small `db_pool_size`; "database connection unavailable" logs |
 | `db_connection_leak` | `db_pool_in_use` climbing over time at normal traffic; "idle in transaction" sessions in Postgres |
-| `missing_index` | Only `/api/accounts/{account_id}/transactions` slow; pool fine |
+| `missing_index` | `/api/accounts/{account_id}/transactions` slow and shed (503 with `rejected`); Postgres CPU high; pool not the cause |
 | `lock_contention` | `/api/transfers` slow or 503 with "database query canceled"; reads fine |
 | `fx_provider_slow` | `dependency_request_duration_seconds` high; quote endpoint slow |
 | `fx_provider_errors` | `dependency_requests_total{status="503"}` rising; quote 502s |
@@ -389,14 +418,101 @@ Useful queries: `SELECT * FROM change_events ORDER BY id DESC LIMIT 10;`,
 `SELECT pid, application_name, state, wait_event_type FROM pg_stat_activity WHERE datname = 'demo_app';`
 (this is what `get_db_activity` will look at). A GUI such as DBeaver works too: host `127.0.0.1`, port 5432.
 
-## 10. How this maps to the 12 faults (Phase 2)
+## 10. Alerts and load (task 1.4)
+
+### 10.1 The six alerts
+An alert is a rule over the metrics: "if this query is true for this long, fire". The rules are in
+`infra/prometheus/alerts.yml`. Each one names only a **symptom**, never a cause, and the latency and error alerts
+cover the whole API, not one endpoint. Finding *where* and *why* is IncidentPilot's job (decision 26).
+
+| Alert | Fires when | Signal |
+|---|---|---|
+| `ApiUnavailable` | Prometheus cannot scrape the API for 30 s | availability |
+| `ApiHighErrorRate` | More than 5% of API requests return 5xx, for 1 min | errors |
+| `ApiHighLatency` | API-wide p95 above 1 s, for 1 min | latency |
+| `JobFailureRate` | More than 20% of jobs fail over 2 min, for 1 min | errors (worker) |
+| `JobBacklogGrowing` | More than 20 jobs waiting and the queue grew by 10 in 3 min, for 1 min | backlog |
+| `ReconciliationMismatch` | Reconciliation found any problem in the last 5 min | data |
+
+**Pending and firing:** when a rule first becomes true the alert is *pending*. Only if it stays true for the whole
+`for` time does it become *firing*. This stops one slow second from waking anyone up.
+
+### 10.2 How an alert travels
+1. Prometheus checks every rule every 5 seconds.
+2. A firing alert goes to **Alertmanager** (port 9093). It groups alerts by name and service, waits 10 s to
+   collect related ones, then sends them in one message.
+3. Alertmanager posts that message as JSON to a **webhook**: a URL that receives HTTP POSTs. The URL comes from
+   `ALERT_WEBHOOK_URL` in `.env` (default `http://host.docker.internal:8000/alerts`, IncidentPilot's API from Phase 5).
+   `host.docker.internal` is how a container reaches a program on your Windows machine.
+4. When the problem clears, Alertmanager sends the same alert again with status `resolved`.
+
+You can watch alerts at http://127.0.0.1:9090/alerts (Prometheus) and http://127.0.0.1:9093 (Alertmanager).
+
+### 10.3 The load script
+Without traffic nothing is ever slow, so faults would be invisible. `scripts/load.py` plays the users:
+
+```powershell
+uv run python scripts/load.py                                  # variable load, forever, Ctrl+C to stop
+uv run python scripts/load.py --mode steady --rate 100 --duration 300
+uv run python scripts/load.py --mode spike --spike-at 60 --spike-multiplier 2
+```
+
+- **Open-loop:** requests are sent at a target rate (random Poisson arrivals) whether or not earlier ones have
+  answered. Real users don't wait for each other, so if the API slows down a queue builds up, as in production.
+  A "closed-loop" tool with a fixed number of clients would quietly slow down with the API and hide the problem.
+- **Modes:** `steady` (a fixed rate), `variable` (the default: a ±40% "daily" curve squeezed into 10 minutes,
+  plus 20-second bursts at 1.25x about every 4 minutes) and `spike` (a short jump, used later for `transient_spike`).
+- **Mix:** 60% transactions, 10% financials, 10% FX quotes, 8% transfers, 7% companies, 2% jobs, 3% invalid.
+  Transfers use two accounts 500 ids apart, which always share a currency.
+- **Seeded:** `--seed 7` gives the same sequence of requests every time, so runs can be compared.
+- **Sized to the machine:** the base rate is 100/s. The API is one process and saturates one CPU core near 200/s,
+  so the variable peak stays at about 140/s (175/s in bursts). Transactions alone reach about 84/s at peak, above
+  their no-index capacity (about 75/s), so the missing index is felt.
+- **Output:** one line per interval with target and actual rate, p50, p95, 5xx, 4xx, failed, in flight, dropped.
+
+**Verified results (task 1.4):**
+
+| Test | Result |
+|---|---|
+| 30 minutes of `variable` load on a healthy stack | No alert fired or went pending; p95 58 ms; 0 server errors |
+| Stop the API container | `ApiUnavailable` fired after about 11 s and reached the webhook; `resolved` after restart |
+| Drop the index at 100/s | p95 16 ms → about 1.4 s on transactions; `ApiHighErrorRate` fired; recreate fixed it |
+
+### 10.4 What we learned: the index test that locked the API up
+This is a good story for an interview, because it is a real production failure pattern.
+
+**What happened.** The first time the index was dropped under 100 requests/s, latency rose for about two minutes,
+then the API stopped answering completely. Prometheus could not scrape it, so `ApiUnavailable` fired, not a latency
+or error alert. Recreating the index did not help; only restarting the container did.
+
+**Why. Two causes made each other worse:**
+1. **Requests nobody was waiting for.** Each slow request held one of the API's 40 worker threads. New requests
+   queued behind them. The load script gave up after 15 seconds, but the API kept the abandoned requests in its
+   queue and still served them, some after 240 seconds. Memory reached 368 of 384 MB and even `/health` waited
+   in line. Once the queue is that long it never drains, because new requests keep arriving faster than old ones
+   finish. This is called a **metastable failure**: the system stays broken even after the trigger is removed.
+2. **The database ate the machine.** The sequential scans pushed Postgres to about 520% CPU, nearly the whole
+   6-CPU Docker VM. Requests then queued before they even reached the app, where its metrics could not see them.
+   That's why the first fix alone (load shedding) did not fully work.
+
+**Why it mattered.** For Phase 2 the missing index would have been a fault whose symptom looks like an outage, and
+whose own correct fix (recreate the index) does not work. That would make the benchmark unfair and misleading.
+
+**The fix (decision 27).**
+- Load shedding (section 8.10): past 32 requests in progress, answer 503 at once. No queue of abandoned requests.
+- Postgres limited to 2 CPUs (section 8.11): the database becomes the bottleneck, not the machine.
+
+**After the fix:** the API stays reachable, the problem shows as slow transactions plus shed 503s,
+`ApiHighErrorRate` fires, and recreating the index recovers everything within 30 seconds without a restart.
+
+## 11. How this maps to the 12 faults (Phase 2)
 
 | Fault | Where the cause lives in this app | Symptom |
 |---|---|---|
 | `api_down` | API container stopped | `ApiUnavailable` |
 | `db_pool_too_small` | `service_config.db_pool_size` set to 1–2 | Latency, 503s |
 | `db_connection_leak` | Flag `conn_reuse_v2` on | Latency growing over time |
-| `missing_index` | `ix_transactions_account_created` dropped | Latency on one endpoint under load |
+| `missing_index` | `ix_transactions_account_created` dropped | Errors (shed 503s) and latency on one endpoint under load |
 | `lock_contention` | A session holding row locks on accounts | Transfer timeouts; reads fine |
 | `fx_provider_slow` | Stub `delay_seconds` raised | Latency on quotes |
 | `fx_provider_errors` | Stub `error_rate` raised | 502s on quotes |
@@ -418,7 +534,7 @@ Five faults show up as "the API is slow". The agent can only tell them apart wit
 
 That's what makes the benchmark more than a lookup table.
 
-## 11. How it is tested
+## 12. How it is tested
 
 - **Commands:** `.\tasks.ps1 check` runs ruff, mypy strict and pytest. Docker must be running.
 - **A real throwaway database:** the tests create `demo_app_test`, apply the migrations, load small seed data, and delete the database at the end. Your real `demo_app` data is never touched.
@@ -433,20 +549,23 @@ That's what makes the benchmark more than a lookup table.
   - FX success, errors, timeouts, the cached and rounding flags;
   - seed determinism;
   - every agreed metric name exists, endpoint labels use route templates, worker and API metrics stay separate;
-  - log lines are JSON with the trace id, and pool timeouts and unexpected errors are logged with their type.
+  - log lines are JSON with the trace id, and pool timeouts and unexpected errors are logged with their type;
+  - requests over the in-flight limit are shed with 503 while health and admin still answer;
+  - the load script: same seed gives the same requests, the endpoint mix, transfer pairs, and the three modes.
 - **CI:** on every push GitHub Actions starts its own Postgres container and runs the same checks, so a broken
   commit shows a red cross on GitHub.
 
-## 12. What comes next in Phase 1
+## 13. What comes next: Phase 2
 
-- **Task 1.3 (done):** metrics, JSON logs, all services as containers, Prometheus, Loki, Alloy, and CI.
-- **Task 1.4:** Alertmanager with the six symptom-based alerts, and `scripts/load.py`. The load script sends
-  requests at a fixed rate (open-loop), so overload builds a queue and the alerts fire like in production.
-  Alerts are rules over the metrics in section 9, for example "p95 above 1 s for 1 minute". They describe only
-  the symptom (slow, errors, down, backlog, bad data), never the cause. A 30-minute run on a healthy stack must
-  fire no alert at all.
+Phase 1 is complete: the app, its data, metrics, logs, alerts and load all work, and CI is green.
 
-## 13. Glossary
+Phase 2 builds the **fault controller**, a separate service (port 8002) that injects each of the 12 faults for
+real, records the ground truth (which fault, when, with which parameters) where agents can never read it, and
+checks that every fault can be injected, noticed by an alert and fixed by its catalog action. It also adds noise:
+routine changes and decoys in `change_events`, so the most recent change is not always the cause. It is the only
+service allowed to use the Docker socket (for example to stop the API container for `api_down`).
+
+## 14. Glossary
 
 | Term | Meaning |
 |---|---|
@@ -473,8 +592,15 @@ That's what makes the benchmark more than a lookup table.
 | Image | A packaged app with everything it needs to run |
 | Volume | Docker storage that survives when a container is removed |
 | CI | Continuous integration: automatic checks on every push |
+| Alert rule | A metric query that fires an alert when it stays true for a set time |
+| Pending / firing | An alert whose rule is true but not yet for long enough / for long enough |
+| Alertmanager | The service that groups firing alerts and sends them on |
+| Webhook | A URL that receives an HTTP POST when something happens |
+| Load shedding | Rejecting extra requests at once when already at capacity |
+| Metastable failure | A failure that keeps going after its trigger is gone, such as a queue that never drains |
+| Poisson arrivals | Requests arriving at random moments but at a steady average rate, like real users |
 
-## 14. Check yourself
+## 15. Check yourself
 
 If you can answer these, you understand the app well enough for this project and for an interview:
 
@@ -490,3 +616,8 @@ If you can answer these, you understand the app well enough for this project and
 10. Which metric would show a paused worker, when there are no errors at all?
 11. Why are the FX stub's logs deliberately not collected?
 12. Why must the API and worker wait for `demo-setup` to finish before starting?
+13. Why does no alert name an endpoint or a cause?
+14. Why is an open-loop load script more realistic than a fixed number of clients?
+15. In the first index test, why did recreating the index not bring the API back?
+16. Why are `/health`, `/metrics` and `/admin/*` never shed?
+17. What is the difference between a pending and a firing alert?
