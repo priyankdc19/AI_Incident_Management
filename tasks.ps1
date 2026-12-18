@@ -30,7 +30,7 @@ switch ($Task) {
         Invoke-Step "pytest"       { uv run pytest }
         Write-Host "All checks passed." -ForegroundColor Green
     }
-    "up"   { Invoke-Step "docker compose up"   { $ErrorActionPreference = "Continue"; docker compose -f $compose --env-file .env up -d } }
+    "up"   { Invoke-Step "docker compose up"   { $ErrorActionPreference = "Continue"; docker compose -f $compose --env-file .env up -d --build } }
     "down" { Invoke-Step "docker compose down" { $ErrorActionPreference = "Continue"; docker compose -f $compose --env-file .env down } }
     default { Write-Host "Unknown task '$Task'. See the header of tasks.ps1." -ForegroundColor Yellow; exit 1 }
 }

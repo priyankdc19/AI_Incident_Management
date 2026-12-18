@@ -1,11 +1,17 @@
 """FX quotes: provider rates, an in-memory cache of the last good rates, and rounding."""
 
+import logging
 import threading
+import time
 from datetime import datetime
 from decimal import ROUND_HALF_EVEN, ROUND_HALF_UP, Decimal
 
 import httpx
 from pydantic import BaseModel
+
+from demo_app.metrics import DEPENDENCY_REQUEST_DURATION, DEPENDENCY_REQUESTS, FX_PROVIDER
+
+logger = logging.getLogger(__name__)
 
 CURRENCIES = ("USD", "EUR", "GBP", "CHF", "JPY")
 # Minor units per currency for the v2 rounding rules.
@@ -47,13 +53,28 @@ class FxClient:
         self._http = httpx.Client(base_url=base_url, timeout=timeout_seconds, transport=transport)
 
     def rates(self, base: str) -> Rates:
+        start = time.perf_counter()
+        outcome = "error"
         try:
             response = self._http.get("/rates", params={"base": base})
+            outcome = str(response.status_code)
             response.raise_for_status()
         except httpx.TimeoutException as exc:
+            outcome = "timeout"
+            logger.warning(
+                "rate provider request timed out",
+                extra={"fields": {"dependency": FX_PROVIDER, "base": base}},
+            )
             raise FxProviderTimeoutError("rate provider timed out") from exc
         except httpx.HTTPError as exc:
+            logger.warning(
+                "rate provider request failed",
+                extra={"fields": {"dependency": FX_PROVIDER, "base": base, "status": outcome}},
+            )
             raise FxProviderError(f"rate provider request failed: {type(exc).__name__}") from exc
+        finally:
+            DEPENDENCY_REQUEST_DURATION.labels(FX_PROVIDER).observe(time.perf_counter() - start)
+            DEPENDENCY_REQUESTS.labels(FX_PROVIDER, outcome).inc()
         return Rates.model_validate(response.json())
 
     def close(self) -> None:

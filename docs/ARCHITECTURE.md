@@ -44,5 +44,5 @@ docs/                       specs, decisions, phase prompts
 ```
 
 ## Ports (local)
-IncidentPilot API 8000 · demo app 8001 · fault controller 8002 · FX stub 8003 · MCP servers 8010–8013 (if HTTP) ·
+IncidentPilot API 8000 · demo app 8001 · fault controller 8002 · FX stub 8003 · worker metrics 8004 · MCP servers 8010–8013 (if HTTP) ·
 frontend 5173 · Postgres 5432 · Qdrant 6333 · Prometheus 9090 · Alertmanager 9093 · Loki 3100 · Ollama 11434

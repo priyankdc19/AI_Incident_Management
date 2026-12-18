@@ -29,6 +29,9 @@ class Settings(BaseSettings):
     demo_admin_api_key: SecretStr = SecretStr("")
     demo_api_host: str = "127.0.0.1"
     demo_api_port: int = 8001
+    worker_metrics_host: str = "127.0.0.1"
+    worker_metrics_port: int = 8004
+    log_dir: str | None = None
 
     def database_url(self, database: str | None = None) -> URL:
         return URL.create(

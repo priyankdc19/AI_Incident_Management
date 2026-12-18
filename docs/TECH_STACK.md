@@ -46,7 +46,8 @@ will live in `package-lock.json` (Phase 8). Decision numbers refer to `docs/DECI
 
 ## Observability and alerting
 - **Prometheus**: metrics scraping and alert rules. **Alertmanager**: webhook to IncidentPilot `POST /alerts`.
-- **Loki + Promtail**: structured JSON logs; optional, with a log-file fallback (decision 19).
+- **Loki + Grafana Alloy**: JSON log files on a shared volume, shipped by Alloy (decision 25).
+- **prometheus-client**: `/metrics` on the API (8001) and worker (8004).
 - **Langfuse Cloud, free tier** (decision 3): one trace per incident, evaluation scores, cost tracking.
   Self-hosting is rejected because it needs ClickHouse, Redis and MinIO.
 

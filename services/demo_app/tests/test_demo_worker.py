@@ -6,6 +6,7 @@ from typing import Any
 import pytest
 from sqlalchemy import Engine, text
 
+from demo_app.metrics import WORKER_REGISTRY
 from demo_app.worker import Worker
 
 pytestmark = pytest.mark.usefixtures("reset_runtime_state")
@@ -75,9 +76,15 @@ def _set_concurrency(engine: Engine, concurrency: int) -> None:
         )
 
 
+def _metric(name: str, **labels: str) -> float:
+    return WORKER_REGISTRY.get_sample_value(name, labels) or 0.0
+
+
 def test_settlement_job_succeeds(worker: Worker, engine: Engine) -> None:
+    before = _metric("jobs_processed_total", job_type="settlement")
     job_id = _add_job(engine, "settlement", company_id=1)
     assert worker.run_once(slot=0)
+    assert _metric("jobs_processed_total", job_type="settlement") == before + 1
     job = _job(engine, job_id)
     assert job.status == "done"
     assert job.result["quarters"] == 4
@@ -88,7 +95,9 @@ def test_settlement_job_succeeds(worker: Worker, engine: Engine) -> None:
 def test_invalid_config_fails_jobs_and_is_not_marked_good(worker: Worker, engine: Engine) -> None:
     version = _add_config_version(engine, {**VALID_CONFIG, "ratio_precision": 12})
     job_id = _add_job(engine, "settlement", company_id=1)
+    before = _metric("jobs_failed_total", job_type="settlement")
     worker.run_once(slot=0)
+    assert _metric("jobs_failed_total", job_type="settlement") == before + 1
     job = _job(engine, job_id)
     assert job.status == "failed"
     assert job.error.startswith("JobFailedError: invalid worker configuration")
@@ -157,7 +166,9 @@ def test_reconciliation_finds_mismatches_once(
             )
         )
     second = _add_job(engine, "reconciliation")
+    before = _metric("reconciliation_mismatches_total")
     worker.run_once(slot=0)
+    assert _metric("reconciliation_mismatches_total") == before + 2
     result = _job(engine, second).result
     assert result["checked"] == 2
     assert result["invalid_rows"] == 1
@@ -186,3 +197,10 @@ def test_running_worker_processes_jobs_and_schedules_reconciliation(engine: Engi
             text("SELECT count(*) FROM processing_jobs WHERE job_type = 'reconciliation'")
         ).scalar_one()
     assert reconciliations >= 1
+
+
+def test_queue_depth_counts_queued_jobs(worker: Worker, engine: Engine) -> None:
+    _add_job(engine, "settlement", company_id=1)
+    _add_job(engine, "reconciliation")
+    worker.update_queue_depth()
+    assert _metric("job_queue_depth") == 2

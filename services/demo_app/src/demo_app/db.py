@@ -1,8 +1,9 @@
 """Database access: a resizable request pool, a control pool for admin work, held connections."""
 
 import threading
+from typing import cast
 
-from sqlalchemy import URL, Connection, Engine, create_engine, text
+from sqlalchemy import URL, Connection, Engine, QueuePool, create_engine, text
 from sqlalchemy.orm import Session
 
 CONTROL_POOL_SIZE = 2
@@ -70,6 +71,9 @@ class Database:
             held, self._held = self._held, []
         for connection in held:
             connection.close()
+
+    def checked_out(self) -> int:
+        return cast(QueuePool, self.engine.pool).checkedout()
 
     def held_count(self) -> int:
         with self._lock:

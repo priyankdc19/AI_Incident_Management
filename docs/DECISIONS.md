@@ -72,3 +72,10 @@ Each entry: date · decision · why · alternatives considered.
     Demo app tests run against a throwaway `demo_app_test` database created per test session, so SQL, locks and
     migrations are tested for real (CI will need a Postgres service, Phase 1.3). Starlette deprecated `httpx` for its
     test client in favour of `httpx2` (dev dependency only). The pydantic mypy plugin lets `Settings()` read required values from env.
+25. **2026-12-18 · Logs: JSON files on a shared volume, shipped by Grafana Alloy; separate metric registries.**
+    The API and worker write JSON log lines to stdout and to files on the `app_logs` volume; Alloy tails the files
+    and pushes them to Loki with `service` and `level` labels. Promtail is not used: Grafana deprecated it in favour
+    of Alloy, and its Docker discovery needs the socket (decision 18). The FX stub plays an external provider, so its
+    logs and internals are not collected; the API observes it through `dependency_*` metrics. The API (`:8001/metrics`)
+    and worker (`:8004/metrics`) export separate registries, so neither publishes the other's metrics as zeros.
+    Alternatives: Docker Loki logging driver (a plugin install on the host), reading log files from the MCP server only (no LogQL).

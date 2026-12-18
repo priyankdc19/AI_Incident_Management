@@ -15,6 +15,12 @@ from sqlalchemy import Connection, Engine, Row, bindparam, insert, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.exc import SQLAlchemyError
 
+from demo_app.metrics import (
+    JOB_QUEUE_DEPTH,
+    JOBS_FAILED,
+    JOBS_PROCESSED,
+    RECONCILIATION_MISMATCHES,
+)
 from demo_app.models import ProcessingJob
 from demo_app.runtime_config import WORKER_CONCURRENCY_KEY
 
@@ -22,6 +28,7 @@ logger = logging.getLogger(__name__)
 
 MAX_CONCURRENCY = 8
 IDLE_SECONDS = 1.0
+QUEUE_DEPTH_INTERVAL_SECONDS = 5.0
 RECONCILIATION_LOCK_ID = 7_301
 VALID_KINDS = ("debit", "credit", "transfer_in", "transfer_out")
 
@@ -203,7 +210,12 @@ class Worker:
                     {"id": version_id},
                 )
         except (JobFailedError, SQLAlchemyError) as exc:
-            logger.warning("job %s failed: %s", job.id, exc)
+            JOBS_FAILED.labels(job.job_type).inc()
+            logger.warning(
+                "job failed: %s",
+                _one_line(exc),
+                extra={"fields": {"job_id": job.id, "job_type": job.job_type}},
+            )
             with self._engine.begin() as conn:
                 conn.execute(
                     text(
@@ -212,6 +224,26 @@ class Worker:
                     ),
                     {"error": _one_line(exc), "id": job.id},
                 )
+            return
+        JOBS_PROCESSED.labels(job.job_type).inc()
+        fields = {"job_id": job.id, "job_type": job.job_type}
+        mismatches = result.get("mismatches", 0)
+        if mismatches:
+            RECONCILIATION_MISMATCHES.inc(mismatches)
+            logger.warning(
+                "reconciliation found %s mismatches",
+                mismatches,
+                extra={"fields": {**fields, **result}},
+            )
+        else:
+            logger.info("job done", extra={"fields": fields})
+
+    def update_queue_depth(self) -> None:
+        with self._engine.connect() as conn:
+            depth = conn.execute(
+                text("SELECT count(*) FROM processing_jobs WHERE status = 'queued'")
+            ).scalar_one()
+        JOB_QUEUE_DEPTH.set(depth)
 
     def enqueue_reconciliation(self) -> None:
         with self._engine.begin() as conn:
@@ -236,6 +268,13 @@ class Worker:
             except Exception:
                 logger.exception("could not enqueue reconciliation job")
 
+    def _run_queue_depth(self) -> None:
+        while not self._stop.wait(QUEUE_DEPTH_INTERVAL_SECONDS):
+            try:
+                self.update_queue_depth()
+            except SQLAlchemyError:
+                logger.warning("could not read queue depth", exc_info=True)
+
     def start(self) -> None:
         self._threads = [
             threading.Thread(
@@ -243,9 +282,10 @@ class Worker:
             )
             for slot in range(MAX_CONCURRENCY)
         ]
-        self._threads.append(
-            threading.Thread(target=self._run_scheduler, name="scheduler", daemon=True)
-        )
+        self._threads += [
+            threading.Thread(target=self._run_scheduler, name="scheduler", daemon=True),
+            threading.Thread(target=self._run_queue_depth, name="queue-depth", daemon=True),
+        ]
         for thread in self._threads:
             thread.start()
 

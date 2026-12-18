@@ -1,6 +1,28 @@
-# Base infrastructure for local development: PostgreSQL + Qdrant.
+# Local stack: data stores, the demo financial app (System A) and its observability.
 # Start: .\tasks.ps1 up    Stop: .\tasks.ps1 down    (both pass --env-file .env)
 name: incidentpilot
+
+x-demo-app: &demo-app
+  image: incidentpilot/demo-app:dev
+  build:
+    context: ..
+    dockerfile: services/demo_app/Dockerfile
+  restart: unless-stopped
+  environment: &demo-env
+    POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER in .env}
+    POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    POSTGRES_HOST: postgres
+    POSTGRES_PORT: "5432"
+    DEMO_ADMIN_API_KEY: ${DEMO_ADMIN_API_KEY:?set DEMO_ADMIN_API_KEY in .env}
+    DB_POOL_SIZE: ${DB_POOL_SIZE:-10}
+    DB_POOL_TIMEOUT: ${DB_POOL_TIMEOUT:-5}
+    WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-2}
+    RECONCILIATION_INTERVAL_SECONDS: ${RECONCILIATION_INTERVAL_SECONDS:-60}
+    FX_BASE_URL: http://fx-stub:8003
+    FX_TIMEOUT_SECONDS: ${FX_TIMEOUT_SECONDS:-10}
+    LOG_DIR: /var/log/demo
+  volumes:
+    - app_logs:/var/log/demo
 
 services:
   postgres:
@@ -39,6 +61,108 @@ services:
       start_period: 5s
     mem_limit: 1g
 
+  # One-shot: apply migrations, then seed if the database is empty.
+  demo-setup:
+    <<: *demo-app
+    command: ["setup"]
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    mem_limit: 256m
+
+  demo-api:
+    <<: *demo-app
+    command: ["serve"]
+    environment:
+      <<: *demo-env
+      DEMO_API_HOST: 0.0.0.0
+    ports:
+      - "8001:8001"
+    depends_on:
+      demo-setup:
+        condition: service_completed_successfully
+      fx-stub:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    mem_limit: 384m
+
+  demo-worker:
+    <<: *demo-app
+    command: ["worker"]
+    environment:
+      <<: *demo-env
+      WORKER_METRICS_HOST: 0.0.0.0
+    ports:
+      - "8004:8004"
+    depends_on:
+      demo-setup:
+        condition: service_completed_successfully
+    mem_limit: 256m
+
+  # Stands in for an external exchange-rate provider. Its logs are not collected.
+  fx-stub:
+    image: incidentpilot/demo-app:dev
+    build:
+      context: ..
+      dockerfile: services/demo_app/Dockerfile
+    command: ["fx-stub"]
+    restart: unless-stopped
+    environment:
+      FX_STUB_HOST: 0.0.0.0
+      FX_STUB_CONTROL_KEY: ${FX_STUB_CONTROL_KEY:?set FX_STUB_CONTROL_KEY in .env}
+    ports:
+      - "8003:8003"
+    mem_limit: 128m
+
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=3d
+    volumes:
+      - ./prometheus:/etc/prometheus:ro
+      - prometheus_data:/prometheus
+    ports:
+      - "9090:9090"
+    mem_limit: 384m
+
+  loki:
+    image: grafana/loki:3.5.0
+    restart: unless-stopped
+    command: ["-config.file=/etc/loki/loki.yml"]
+    volumes:
+      - ./loki/loki.yml:/etc/loki/loki.yml:ro
+      - loki_data:/loki
+    ports:
+      - "3100:3100"
+    mem_limit: 384m
+
+  alloy:
+    image: grafana/alloy:v1.10.0
+    restart: unless-stopped
+    command:
+      - run
+      - /etc/alloy/config.alloy
+      - --storage.path=/var/lib/alloy/data
+    volumes:
+      - ./alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - app_logs:/var/log/demo:ro
+      - alloy_data:/var/lib/alloy/data
+    depends_on:
+      - loki
+    mem_limit: 256m
+
 volumes:
   postgres_data:
   qdrant_data:
+  app_logs:
+  prometheus_data:
+  loki_data:
+  alloy_data:

@@ -1,3 +1,6 @@
+import io
+import json
+import logging
 from collections.abc import Iterator
 from decimal import Decimal
 
@@ -9,6 +12,8 @@ from sqlalchemy import Engine
 
 from demo_app.app import create_app
 from demo_app.fx_stub import current_rates
+from demo_app.logging_setup import JsonFormatter
+from demo_app.metrics import API_REGISTRY
 from demo_app.settings import Settings
 
 pytestmark = pytest.mark.usefixtures("reset_runtime_state")
@@ -68,14 +73,23 @@ def test_quote_rejects_invalid_input(fx_client: TestClient) -> None:
     assert fx_client.get("/api/fx/quote", params={"to": "EUR"}).status_code == 422
 
 
+def _provider_calls(status: str) -> float:
+    labels = {"dependency": "fx_provider", "status": status}
+    return API_REGISTRY.get_sample_value("dependency_requests_total", labels) or 0.0
+
+
 def test_provider_error_returns_502(fx_client: TestClient, provider: FakeProvider) -> None:
+    before = _provider_calls("503")
     provider.mode = "error"
     assert _quote(fx_client).status_code == 502
+    assert _provider_calls("503") == before + 1
 
 
 def test_provider_timeout_returns_504(fx_client: TestClient, provider: FakeProvider) -> None:
+    before = _provider_calls("timeout")
     provider.mode = "timeout"
     assert _quote(fx_client).status_code == 504
+    assert _provider_calls("timeout") == before + 1
 
 
 def test_cached_rates_flag_survives_provider_failure(
@@ -104,3 +118,22 @@ def test_rounding_v2_fails_for_some_currencies(
     assert _quote(fx_client, to="GBP").status_code == 200
     assert _quote(fx_client, to="JPY").status_code == 500
     assert _quote(fx_client, to="CHF").status_code == 500
+
+
+def test_unhandled_error_is_logged_with_its_type(
+    fx_client: TestClient, admin_headers: dict[str, str]
+) -> None:
+    stream = io.StringIO()
+    handler = logging.StreamHandler(stream)
+    handler.setFormatter(JsonFormatter("demo-api"))
+    logger = logging.getLogger("demo_app.app")
+    logger.addHandler(handler)
+    try:
+        _set_flag(fx_client, admin_headers, "fx_rounding_v2")
+        assert _quote(fx_client, to="JPY").status_code == 500
+    finally:
+        logger.removeHandler(handler)
+    errors = [json.loads(line) for line in stream.getvalue().splitlines()]
+    unhandled = next(line for line in errors if line["message"] == "unhandled error")
+    assert unhandled["error_type"] == "KeyError"
+    assert "MINOR_UNITS_V2" in unhandled["stack"]

@@ -1,0 +1,47 @@
+// Ship the demo app's JSON log files to Loki. Reading files from a shared volume avoids mounting
+// the Docker socket (only the fault controller may do that). The FX stub plays an external
+// provider, so its logs are deliberately not collected.
+
+local.file_match "demo" {
+  path_targets = [{"__path__" = "/var/log/demo/*.log"}]
+  sync_period  = "5s"
+}
+
+loki.source.file "demo" {
+  targets    = local.file_match.demo.targets
+  forward_to = [loki.process.demo.receiver]
+}
+
+loki.process "demo" {
+  stage.json {
+    expressions = {
+      service = "service",
+      level   = "level",
+      ts      = "timestamp",
+    }
+  }
+
+  stage.labels {
+    values = {
+      service = "",
+      level   = "",
+    }
+  }
+
+  stage.timestamp {
+    source = "ts"
+    format = "RFC3339Nano"
+  }
+
+  stage.label_drop {
+    values = ["filename"]
+  }
+
+  forward_to = [loki.write.local.receiver]
+}
+
+loki.write "local" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}

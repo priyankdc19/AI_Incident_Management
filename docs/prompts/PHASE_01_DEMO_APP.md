@@ -63,6 +63,9 @@ different ways with overlapping symptoms.
   `job_queue_depth`, `reconciliation_mismatches_total`.
 - **Logs:** JSON with `service`, `level`, `message`, `trace_id`. A request middleware sets `trace_id`. A low rate of
   harmless warnings is normal (for example retried calls), so logs are not empty on a healthy day.
+  Built (1.3): every API request logs one line (`endpoint`, `status`, `duration_ms`); 4xx responses log at
+  `warning`, so the load script's small share of invalid requests (1.4) forms the harmless baseline. The API and
+  worker write files on the `app_logs` volume; Grafana Alloy ships them to Loki (decision 25). Worker metrics are on `:8004`.
 - **Alerts (symptom-based only, IMPORTANT: no alert names a cause):**
   `ApiUnavailable` (`up == 0` for 30 s), `ApiHighErrorRate` (5xx ratio above 5% for 1 min),
   `ApiHighLatency` (p95 above 1 s for 1 min), `JobFailureRate` (above 20% over 2 min),
@@ -123,7 +126,7 @@ different ways with overlapping symptoms.
 - CI is green on GitHub; tests pass; STATUS.md updated.
 
 ## Checklist
-- [ ] Read AGENTS.md, MASTER_PROMPT.md, STATUS.md; confirm Phase 0 is closed
+- [x] Read AGENTS.md, MASTER_PROMPT.md, STATUS.md; confirm Phase 0 is closed
 - [x] 1.1 API endpoints + Alembic migrations + seeded data + endpoint tests
 - [x] 1.1b Pool size/timeout from env and changeable at runtime
 - [x] 1.1c Admin API with the catalog actions only; `DEMO_ADMIN_API_KEY` in `.env.example`
@@ -132,8 +135,8 @@ different ways with overlapping symptoms.
 - [x] 1.1f Index effect measured under load and recorded
 - [x] 1.2 Worker (settlement, reconciliation, concurrency, config history) with tests
 - [x] 1.2b FX stub with keyed control endpoint; `GET /api/fx/quote` with the two FX flags
-- [ ] 1.3 Prometheus metrics with the agreed names; JSON logs with a harmless baseline
-- [ ] 1.3b Compose services have memory limits; stack < ~5 GB RAM
+- [x] 1.3 Prometheus metrics with the agreed names; JSON logs with a harmless baseline
+- [x] 1.3b Compose services have memory limits; stack < ~5 GB RAM (measured about 0.7 GB idle; limits total 3.6 GB)
 - [ ] 1.3c GitHub Actions CI green
 - [ ] 1.4 Alertmanager with 6 symptom-based rules; webhook URL from env
 - [ ] 1.4b `scripts/load.py` with steady / variable / spike modes and a seed

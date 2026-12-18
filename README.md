@@ -24,13 +24,13 @@ Needs Docker Desktop, uv, Ollama, and an OpenRouter key. On macOS or Linux, run 
 ```powershell
 copy .env.example .env      # then fill in OPENROUTER_API_KEY and POSTGRES_PASSWORD
 uv sync
-.\tasks.ps1 up              # Postgres and Qdrant
+.\tasks.ps1 up              # builds and starts the stack; first start seeds about 2 million transactions
 uv run --env-file .env python scripts/check_health.py
-uv run python -m demo_app migrate    # demo app schema
-uv run python -m demo_app seed       # deterministic data, about 2 million transactions
-uv run python -m demo_app serve      # API on :8001 (also: worker, fx-stub on :8003)
 .\tasks.ps1 check           # lint, types, tests
 ```
+
+Once up: demo API http://127.0.0.1:8001/docs · Prometheus http://127.0.0.1:9090 · Loki http://127.0.0.1:3100.
+To run the demo app outside Docker instead: `uv run python -m demo_app setup | serve | worker | fx-stub`.
 
 ## Docs
 - [Spec](docs/SPEC.md) · [Architecture](docs/ARCHITECTURE.md) · [Tech stack](docs/TECH_STACK.md) · [Decisions](docs/DECISIONS.md)

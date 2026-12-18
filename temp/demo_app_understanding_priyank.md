@@ -1,7 +1,9 @@
 # Understanding the demo app (System A)
 
-Written 2026-12-18, after Phase 1 tasks 1.1 and 1.2. This explains what the demo app is, how it works, what it
-is built with, and, most importantly, why each part exists. You do not need finance knowledge. You do need to
+Written 2026-12-18, updated after Phase 1 task 1.3 (metrics, logs, Docker containers and CI).
+
+This explains what the demo app is, how it works, what it is built with, and, most importantly, why each part
+exists. You do not need finance knowledge. You do need to
 understand the operational parts: connection pools, indexes, locks, external dependencies, background workers
 and configuration.
 
@@ -30,20 +32,51 @@ a believable business application. The numbers do not need to be financially mea
                                      | SQL (request pool, control pool)
                                      v
                               PostgreSQL "demo_app"  <---- SQL ---- Worker
-                              (Docker container)                    (settlement and
+                                                                    (settlement and
                                                                      reconciliation jobs)
+
+ Observability (task 1.3):
+   Prometheus :9090  --reads /metrics every 5 s-->  API :8001/metrics, worker :8004/metrics
+   API and worker  --write JSON log files-->  shared volume  --Alloy reads-->  Loki :3100
 ```
 
-| Piece | Command | What it does |
-|---|---|---|
-| Financial Data API | `uv run python -m demo_app serve` | Public API on port 8001, plus the admin API |
-| Worker | `uv run python -m demo_app worker` | Picks up background jobs from the database and runs them |
-| FX stub | `uv run python -m demo_app fx-stub` | Pretends to be an external exchange-rate provider on port 8003 |
-| PostgreSQL | `.\tasks.ps1 up` | Stores all data, in the Docker container `incidentpilot-postgres-1` |
-| Migrations | `uv run python -m demo_app migrate` | Creates or updates the tables (Alembic) |
-| Seed | `uv run python -m demo_app seed [--reset]` | Loads deterministic fake data |
+Everything runs as Docker containers in one Compose project called `incidentpilot`. One command starts it all:
 
-From task 1.3 these run as Docker containers, and `.\tasks.ps1 up` will start everything.
+```powershell
+.\tasks.ps1 up      # builds the demo-app image and starts every container
+.\tasks.ps1 down    # stops them (data is kept in Docker volumes)
+```
+
+| Container | What it does | Memory limit |
+|---|---|---|
+| `postgres` | Stores all data (databases `demo_app` and `incidentpilot`) | 512 MB |
+| `qdrant` | Vector database for RAG (used from Phase 4) | 1 GB |
+| `demo-setup` | Runs once at start: applies migrations, seeds if the database is empty, then exits | 256 MB |
+| `demo-api` | Public API and admin API on port 8001 | 384 MB |
+| `demo-worker` | Runs background jobs; its metrics are on port 8004 | 256 MB |
+| `fx-stub` | Pretends to be an external exchange-rate provider on port 8003 | 128 MB |
+| `prometheus` | Collects and stores metrics on port 9090 | 384 MB |
+| `loki` | Stores log lines on port 3100 | 384 MB |
+| `alloy` | Reads the app's log files and sends them to Loki | 256 MB |
+
+The whole stack uses about 0.7 GB when idle. Memory limits stop one container from starving the others on your
+16 GB laptop.
+
+All the containers for the demo app (API, worker, FX stub, setup) use the same image, built from
+`services/demo_app/Dockerfile`; only the command differs. `demo-setup` is a "one-shot" container: the API and worker
+wait until it has finished successfully (`depends_on ... service_completed_successfully`), so they never start on a
+database without tables.
+
+You can still run the pieces outside Docker for debugging. Stop the matching container first, or the port is taken:
+
+| Command | What it does |
+|---|---|
+| `uv run python -m demo_app setup` | Migrate, then seed if the database is empty (what `demo-setup` runs) |
+| `uv run python -m demo_app migrate` | Only create or update the tables (Alembic) |
+| `uv run python -m demo_app seed [--reset]` | Only load the deterministic data; `--reset` deletes existing data first |
+| `uv run python -m demo_app serve` | API on 8001 |
+| `uv run python -m demo_app worker` | Worker |
+| `uv run python -m demo_app fx-stub` | FX stub on 8003 |
 
 ## 3. Technologies used, and why
 
@@ -59,7 +92,13 @@ From task 1.3 these run as Docker containers, and `.\tasks.ps1 up` will start ev
 | **Faker** | Fake data generator | Company names and countries, from a fixed seed so the data is always the same |
 | **httpx** | HTTP client | The API uses it to call the FX stub |
 | **PostgreSQL 16** | Database | Real SQL, real locks, real indexes; needed for realistic faults |
-| **pytest** | Test runner | 85 tests against a throwaway `demo_app_test` database |
+| **prometheus-client** | Python metrics library | Counts requests, times them, and serves them on `/metrics` |
+| **Prometheus** | Metrics database | Reads every `/metrics` page every 5 seconds and stores the numbers over time; alerts are rules over them |
+| **Loki** | Log database | Stores log lines with labels (`service`, `level`) so they can be searched |
+| **Grafana Alloy** | Log shipper | Reads the app's log files and pushes them to Loki |
+| **Docker + Compose** | Containers | Every service runs in its own container with a memory limit; one command starts all |
+| **GitHub Actions** | CI | Runs ruff, mypy and pytest on every push, with its own throwaway Postgres |
+| **pytest** | Test runner | 93 tests against a throwaway `demo_app_test` database |
 
 ## 4. Where the code lives
 
@@ -80,11 +119,22 @@ All code is in `services/demo_app/src/demo_app/`.
 | `fx_stub.py` | The fake FX provider app |
 | `worker.py` | The background worker |
 | `seed.py` | Deterministic seed data and the list of feature flags |
-| `app.py` | Builds the FastAPI app, starts and stops engines, maps database errors to responses |
-| `__main__.py` | The command line (`migrate`, `seed`, `serve`, `worker`, `fx-stub`) |
+| `app.py` | Builds the FastAPI app, starts and stops engines, maps database errors to responses, and the request middleware (trace id, metrics, one log line per request) |
+| `metrics.py` | Every metric definition, in two registries (API and worker) |
+| `logging_setup.py` | JSON log format, the trace id, and writing to stdout and a log file |
+| `__main__.py` | The command line (`setup`, `migrate`, `seed`, `serve`, `worker`, `fx-stub`) |
 | `migrations/` | Alembic migrations (`0001` initial schema, `0002` job results) |
 
-Tests are in `services/demo_app/tests/`.
+Tests are in `services/demo_app/tests/`. Outside the package:
+
+| File | Responsibility |
+|---|---|
+| `services/demo_app/Dockerfile` | Builds the one image used by the API, worker, stub and setup containers |
+| `infra/docker-compose.yml` | Defines every container, port, volume and memory limit |
+| `infra/prometheus/prometheus.yml` | Which `/metrics` pages Prometheus reads, and how often |
+| `infra/loki/loki.yml` | Loki storage and 3-day retention |
+| `infra/alloy/config.alloy` | Which log files Alloy reads and which labels it adds |
+| `.github/workflows/ci.yml` | The CI pipeline |
 
 ## 5. The data
 
@@ -106,7 +156,7 @@ why 2 million rows load in about 5 seconds. Repeatable data matters for testing 
 
 ## 6. The public API
 
-Try these at http://127.0.0.1:8001/docs while `serve` is running.
+Try these at http://127.0.0.1:8001/docs while the stack is running.
 
 | Endpoint | What it does | Fault it relates to |
 |---|---|---|
@@ -127,6 +177,9 @@ Error codes you will see:
 - **503:** the database pool was busy or the database timed out.
 - **504:** the FX provider timed out.
 - **500:** a bug, for example the rounding flag.
+
+Every response carries an `X-Request-ID` header. If you send one, the app reuses it; otherwise it makes one up.
+The same id appears as `trace_id` in that request's log line, so you can follow one request through the logs.
 
 ## 7. The admin API: how fixes are applied
 
@@ -236,7 +289,107 @@ forever and turns them into visible errors (503).
   An advisory lock makes sure two reconciliations never run at once.
 - **Scheduling:** the worker queues a reconciliation job every 60 seconds. If the worker is paused, jobs pile up: that's the `JobBacklogGrowing` symptom.
 
-## 9. How this maps to the 12 faults (Phase 2)
+## 9. Observability: how the app reports what it is doing
+
+IncidentPilot will never be told what is wrong. Everything it learns comes from what the app reports: **metrics**
+(numbers over time), **logs** (text lines about single events) and the database. So this part is as important as
+the app itself.
+
+### 9.1 Metrics and Prometheus
+- **What a metric is:** a number with a name and labels, for example
+  `http_requests_total{endpoint="/api/companies", status="200"} 20`.
+- **How they are published:** the API serves all its metrics at http://127.0.0.1:8001/metrics and the worker at
+  http://127.0.0.1:8004/metrics. Open them in a browser; it's plain text.
+- **How Prometheus uses them:** every 5 seconds it reads both pages and stores each number with a timestamp. That
+  history lets you ask questions like "how fast were requests in the last 5 minutes?". Try it at
+  http://127.0.0.1:9090 (Status → Targets shows whether it can reach the API and worker).
+- **The three kinds:**
+  - a **counter** only goes up (requests, failed jobs); you look at how fast it grows with `rate()`;
+  - a **gauge** goes up and down (connections in use, jobs waiting);
+  - a **histogram** counts durations in buckets, which is how p95 latency is calculated.
+- **Endpoint labels use the route template** (`/api/financials/{company_id}`), not the real path
+  (`/api/financials/3`). Otherwise every company id would create a new series and Prometheus would fill up.
+- **The API and worker publish separately**, so the API never reports worker numbers as zeros, or the other way round.
+
+The metric names are fixed: alerts, MCP tools and datasets all depend on them.
+
+| Metric | Kind | Published by | What it tells you |
+|---|---|---|---|
+| `http_request_duration_seconds{endpoint}` | Histogram | API | How long requests take, per endpoint |
+| `http_requests_total{endpoint,status}` | Counter | API | How many requests, per endpoint and status code |
+| `db_pool_in_use` | Gauge | API | Connections currently borrowed from the request pool |
+| `db_pool_size` | Gauge | API | The configured pool size |
+| `dependency_request_duration_seconds{dependency}` | Histogram | API | How long calls to the FX provider take |
+| `dependency_requests_total{dependency,status}` | Counter | API | FX provider calls by result (`200`, `503`, `timeout`) |
+| `jobs_processed_total{job_type}` | Counter | Worker | Jobs that finished |
+| `jobs_failed_total{job_type}` | Counter | Worker | Jobs that failed |
+| `job_queue_depth` | Gauge | Worker | Jobs waiting (checked every 5 seconds) |
+| `reconciliation_mismatches_total` | Counter | Worker | Problems found by reconciliation |
+
+Some Prometheus queries to try:
+
+```
+sum by (endpoint, status) (rate(http_requests_total[1m]))      # requests per second
+histogram_quantile(0.95, sum by (le, endpoint) (rate(http_request_duration_seconds_bucket[5m])))   # p95
+db_pool_in_use / db_pool_size                                   # how full the pool is
+```
+
+### 9.2 Logs, Alloy and Loki
+- **Format:** every log line is one JSON object, so a machine can read it:
+
+  ```json
+  {"timestamp": "2026-12-18T10:25:51Z", "service": "demo-api", "level": "warning",
+   "message": "GET /api/financials/99999 404", "trace_id": "c20a7bb2e6bb4eca",
+   "endpoint": "/api/financials/{company_id}", "status": 404, "duration_ms": 2.3}
+  ```
+
+- **What gets logged:**
+  - one line per API request: `info` for success, `warning` for 4xx, `error` for 5xx;
+  - database problems: "database connection unavailable" (pool full) and "database query canceled" (timeout);
+  - unexpected exceptions with `error_type` and `stack`, for example the `KeyError` from the rounding flag;
+  - FX provider failures and timeouts;
+  - worker jobs done or failed (with the reason), and reconciliation mismatches.
+- **Harmless warnings are normal.** A real system always has some 4xx warnings. The load script (task 1.4) will
+  send a few invalid requests on purpose, so the agent has to tell normal noise from real trouble.
+- **The path a log line takes:**
+  1. the API and worker write each line to stdout and to a file on a shared Docker volume (`app_logs`);
+  2. **Alloy** reads new lines from those files, labels them by `service` and `level`, and sends them to Loki;
+  3. **Loki** stores them for 3 days and answers queries such as `{service="demo-api", level="error"}`.
+- **Why files and Alloy, not Promtail:** Grafana deprecated Promtail, and collecting container logs directly needs
+  the Docker socket, which only the fault controller may use (decision 25).
+- **The FX stub's logs are not collected** on purpose. It plays a provider outside the company, so in real life
+  you couldn't see its internals either. You only see it from the API's side, through the `dependency_*` metrics.
+
+See logs yourself with `docker compose -f infra/docker-compose.yml logs -f demo-api` (direct), or ask Loki:
+http://127.0.0.1:3100/loki/api/v1/query_range?query={service="demo-api"}
+
+### 9.3 Which signal shows which fault
+
+| Fault | Where the evidence shows |
+|---|---|
+| `api_down` | Prometheus cannot reach `demo-api` (`up == 0`) |
+| `db_pool_too_small` | `db_pool_in_use` stuck at a small `db_pool_size`; "database connection unavailable" logs |
+| `db_connection_leak` | `db_pool_in_use` climbing over time at normal traffic; "idle in transaction" sessions in Postgres |
+| `missing_index` | Only `/api/accounts/{account_id}/transactions` slow; pool fine |
+| `lock_contention` | `/api/transfers` slow or 503 with "database query canceled"; reads fine |
+| `fx_provider_slow` | `dependency_request_duration_seconds` high; quote endpoint slow |
+| `fx_provider_errors` | `dependency_requests_total{status="503"}` rising; quote 502s |
+| `bad_feature_flag` | Quote 500s with `KeyError` in logs, only for some currencies |
+| `worker_bad_config` | `jobs_failed_total` rising; "invalid worker configuration" logs |
+| `worker_paused` | `job_queue_depth` rising, `jobs_processed_total` flat, no errors |
+| `bad_input_batch` | `reconciliation_mismatches_total` rising |
+
+### 9.4 Viewing the data in Postgres
+
+```powershell
+docker exec -it incidentpilot-postgres-1 psql -U <POSTGRES_USER from .env> -d demo_app
+```
+
+Useful queries: `SELECT * FROM change_events ORDER BY id DESC LIMIT 10;`,
+`SELECT pid, application_name, state, wait_event_type FROM pg_stat_activity WHERE datname = 'demo_app';`
+(this is what `get_db_activity` will look at). A GUI such as DBeaver works too: host `127.0.0.1`, port 5432.
+
+## 10. How this maps to the 12 faults (Phase 2)
 
 | Fault | Where the cause lives in this app | Symptom |
 |---|---|---|
@@ -265,7 +418,7 @@ Five faults show up as "the API is slow". The agent can only tell them apart wit
 
 That's what makes the benchmark more than a lookup table.
 
-## 10. How it is tested
+## 11. How it is tested
 
 - **Commands:** `.\tasks.ps1 check` runs ruff, mypy strict and pytest. Docker must be running.
 - **A real throwaway database:** the tests create `demo_app_test`, apply the migrations, load small seed data, and delete the database at the end. Your real `demo_app` data is never touched.
@@ -278,16 +431,22 @@ That's what makes the benchmark more than a lookup table.
   - a real blocking lock released by the terminate action;
   - worker success and failure, known-good marking, concurrency limits, reconciliation;
   - FX success, errors, timeouts, the cached and rounding flags;
-  - seed determinism.
+  - seed determinism;
+  - every agreed metric name exists, endpoint labels use route templates, worker and API metrics stay separate;
+  - log lines are JSON with the trace id, and pool timeouts and unexpected errors are logged with their type.
+- **CI:** on every push GitHub Actions starts its own Postgres container and runs the same checks, so a broken
+  commit shows a red cross on GitHub.
 
-## 11. What comes next in Phase 1
+## 12. What comes next in Phase 1
 
-- **Task 1.3:** Prometheus metrics (for example `http_request_duration_seconds`, `db_pool_in_use`), JSON logs,
-  Docker containers for the API, worker and stub, and GitHub Actions CI.
+- **Task 1.3 (done):** metrics, JSON logs, all services as containers, Prometheus, Loki, Alloy, and CI.
 - **Task 1.4:** Alertmanager with the six symptom-based alerts, and `scripts/load.py`. The load script sends
   requests at a fixed rate (open-loop), so overload builds a queue and the alerts fire like in production.
+  Alerts are rules over the metrics in section 9, for example "p95 above 1 s for 1 minute". They describe only
+  the symptom (slow, errors, down, backlog, bad data), never the cause. A 30-minute run on a healthy stack must
+  fire no alert at all.
 
-## 12. Glossary
+## 13. Glossary
 
 | Term | Meaning |
 |---|---|
@@ -306,8 +465,16 @@ That's what makes the benchmark more than a lookup table.
 | Out-of-band change | A change made outside the normal tools, leaving no change record |
 | Open-loop load | Requests sent at a fixed rate whatever the response time |
 | p95 latency | 95% of requests are faster than this |
+| Metric | A named number over time, such as requests per second |
+| Counter / gauge / histogram | A number that only rises / that goes up and down / that counts durations in buckets |
+| Scrape | Prometheus reading a `/metrics` page |
+| Trace id | An id that follows one request through every log line it produces |
+| Container | An isolated process with its own files, started from an image |
+| Image | A packaged app with everything it needs to run |
+| Volume | Docker storage that survives when a container is removed |
+| CI | Continuous integration: automatic checks on every push |
 
-## 13. Check yourself
+## 14. Check yourself
 
 If you can answer these, you understand the app well enough for this project and for an interview:
 
@@ -319,3 +486,7 @@ If you can answer these, you understand the app well enough for this project and
 6. Why do feature flags have neutral names?
 7. How does the worker know which config version is "known good"?
 8. Why is "escalate" the right answer for bad input data, instead of a fix?
+9. Why does the endpoint label use `/api/financials/{company_id}` and not the real id?
+10. Which metric would show a paused worker, when there are no errors at all?
+11. Why are the FX stub's logs deliberately not collected?
+12. Why must the API and worker wait for `demo-setup` to finish before starting?
