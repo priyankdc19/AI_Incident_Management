@@ -4,11 +4,12 @@ from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
+from incident_catalog import Proposal
 from psycopg.errors import InsufficientPrivilege
 from sqlalchemy import URL, Engine, create_engine, text
 from sqlalchemy.exc import IntegrityError, ProgrammingError
 
-from fault_controller.faults import FaultType, Proposal
+from fault_controller.faults import FaultType
 from fault_controller.ground_truth import FaultRun, RunStatus, RunStore, setup_database
 from fault_controller.settings import Settings
 

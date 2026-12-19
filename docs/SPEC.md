@@ -96,7 +96,7 @@ The non-negotiable rules live in one place: the IMPORTANT list in `AGENTS.md`. T
 | 12 | `transient_spike` | ApiHighErrorRate that clears on its own | `no_action_monitor` | any action | no-action |
 
 - The action catalog is the single list of allowed actions, in one source file imported by the harness, the
-  remediation server and the datasets.
+  remediation server, the datasets and the fault controller: `services/catalog/src/incident_catalog/actions.py`.
 - **Label validation by experiment:** every fault has an automated inject–fix–recover check (correct fix recovers,
   tempting wrong fix does not, or only briefly). A fault that fails the check is changed or merged.
 - **Remediation path:** actions are calls to the demo app's admin API, except `restart_service`, which goes to a

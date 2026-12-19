@@ -6,6 +6,7 @@ requires-python = "==3.12.*"
 members = [
     "demo-app",
     "fault-controller",
+    "incident-catalog",
     "incidentpilot",
     "incidentpilot-workspace",
     "mcp-servers",
@@ -264,6 +265,7 @@ dependencies = [
     { name = "demo-app" },
     { name = "fastapi" },
     { name = "httpx" },
+    { name = "incident-catalog" },
     { name = "psycopg", extra = ["binary"] },
     { name = "pydantic" },
     { name = "pydantic-settings" },
@@ -276,6 +278,7 @@ requires-dist = [
     { name = "demo-app", editable = "services/demo_app" },
     { name = "fastapi", specifier = ">=0.168.3" },
     { name = "httpx", specifier = ">=0.29.0" },
+    { name = "incident-catalog", editable = "services/catalog" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.3.10" },
     { name = "pydantic", specifier = ">=2.14.4" },
     { name = "pydantic-settings", specifier = ">=2.16.4" },
@@ -394,6 +397,17 @@ wheels = [
 ]
 
 [[package]]
+name = "incident-catalog"
+version = "0.1.0"
+source = { editable = "services/catalog" }
+dependencies = [
+    { name = "pydantic" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "pydantic", specifier = ">=2.14.4" }]
+
+[[package]]
 name = "incidentpilot"
 version = "0.1.0"
 source = { editable = "services/incidentpilot" }
@@ -419,6 +433,7 @@ source = { virtual = "." }
 dependencies = [
     { name = "demo-app" },
     { name = "fault-controller" },
+    { name = "incident-catalog" },
     { name = "incidentpilot" },
     { name = "mcp-servers" },
 ]
@@ -436,6 +451,7 @@ dev = [
 requires-dist = [
     { name = "demo-app", editable = "services/demo_app" },
     { name = "fault-controller", editable = "services/fault_controller" },
+    { name = "incident-catalog", editable = "services/catalog" },
     { name = "incidentpilot", editable = "services/incidentpilot" },
     { name = "mcp-servers", editable = "services/mcp_servers" },
 ]

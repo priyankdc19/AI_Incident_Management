@@ -16,6 +16,7 @@ WORKDIR /app
 # Dependencies first, so a code change does not reinstall them. uv needs every workspace member's
 # pyproject.toml to read the lockfile, but only the demo app's code.
 COPY pyproject.toml uv.lock .python-version ./
+COPY services/catalog/pyproject.toml services/catalog/
 COPY services/demo_app/pyproject.toml services/demo_app/
 COPY services/fault_controller/pyproject.toml services/fault_controller/
 COPY services/incidentpilot/pyproject.toml services/incidentpilot/

@@ -1,7 +1,7 @@
 # STATUS — IncidentPilot AI
 
 **Current phase:** Phase 3 — Fault campaign + datasets
-**Next task:** Phase 3 — Fault campaign + datasets, task 3.1 (`docs/prompts/PHASE_03_DATASETS.md`).
+**Next task:** Phase 3 — Fault campaign + datasets, task 3.2 (`docs/prompts/PHASE_03_DATASETS.md`).
 **Blockers:** none.
 
 Detailed per-task checklists and success criteria live at the bottom of each `docs/prompts/PHASE_*.md` file.
@@ -23,7 +23,7 @@ Estimates for Phases 2–9 were revised on 2026-12-18 (see log); the phase files
 - [x] **Phase 0 — Foundation** (estimated 1–2 days, took about 1 day) · `PHASE_00_FOUNDATION.md` — 10 of 10 tasks done — success criteria met
 - [x] **Phase 1 — Demo financial app** (estimated 4–5 days, took about 6 hours) · `PHASE_01_DEMO_APP.md` — tasks 1.1–1.4 done — success criteria met
 - [x] **Phase 2 — Fault injection controller** (estimated 1 day, took about 1.5 days) · `PHASE_02_FAULT_INJECTION.md` — tasks 2.1–2.3 done — success criteria met
-- [ ] **Phase 3 — Fault campaign + datasets** (1 day + about 20 h of machine time over 2–3 nights) · `PHASE_03_DATASETS.md`
+- [ ] **Phase 3 — Fault campaign + datasets** (1 day + about 20 h of machine time over 2–3 nights) · `PHASE_03_DATASETS.md` — task 3.1 done
 - [ ] **Phase 4 — MCP servers + Agentic RAG** (1 day) · `PHASE_04_MCP_RAG.md`
 - [ ] **Phase 5 — LangGraph agents + memory** (1–2 days; prompt tuning) · `PHASE_05_AGENTS_MEMORY.md`
 - [ ] **Phase 6 — Harness + human-in-the-loop** (1 day) · `PHASE_06_HARNESS_HITL.md`
@@ -52,4 +52,5 @@ Estimates for Phases 2–9 were revised on 2026-12-18 (see log); the phase files
 - 2026-12-19 — 2.2 done: seeded noise generator (`/noise/start|stop`: routine change events, harmless flag toggles, harmless bad requests), own neutral change event in 60% of config-fault runs, decoys in 30% of runs, run `context` column; faults `lock_contention`, `fx_provider_errors`, `bad_input_batch`, `transient_spike`; leak-word test (static text, alerting config, demo app code, runtime text under every fault and the noise) (decision 30). Live check with noise on: 6 min of noise alone fires nothing; lock 76 s, FX errors 91 s, bad input 20 s (ReconciliationMismatch), spike fires and clears on its own. **Issues found:** spike at +250/s did nothing (raised to +400–500/s for 120–180 s); a noise "warning" transfer was a real $5 transfer (fixed, and now tested against the real API); lock contention shows as errors on all endpoints, not "reads fine" (SPEC updated).
 - 2026-12-19 — 2.3 done: live inject-fix-recover check for all 12 faults (`.\tasks.ps1 fault-check`, marked `live`, out of CI; decision 31) and `docs/FAULTS.md`. Result: 12 of 12 pass in 81 min: each expected alert fires in 40-105 s, the controller's expected proposal recovers it in 10-100 s (295 s for bad input, the alert's 5-minute window), every tempting wrong fix leaves the symptom, the spike clears on its own with or without an action, and no action repairs bad ledger rows. `bad_feature_flag` passed on its retry: Windows Modern Standby paused the whole machine for 11 minutes mid-run (screen-off timeout); keep the screen on during live checks. Phase 2 complete.
 - 2026-12-19 — Load-generator fix before Phase 3 (decision 32): `scripts/load.py` stalled because its httpx client used a whole CPU core at 150-300 req/s while the load peaks at 140/s; switched to aiohttp (1,200-1,900 req/s at about 25-30% of a core). After a pause (laptop standby) it now skips missed arrivals and logs them instead of bursting up to 1,000 requests. Verified: 12 min of variable load through `missing_index` at a traffic peak with no stall (in-flight stayed near 32, the API's own limit), and a 30 s process freeze logged "skipped 3044 arrivals" with no burst.
+- 2026-12-19 — 3.1 done: `docs/DATASETS.md` (bundle schema as of `observed_at` = webhook + 60 s with a named PromQL query set, label schema with root-cause codes, seeded plan with seed groups: 77 history / 55 dev / 44 validation / 58 test, `lock_contention` only in test, discard rules, leakage test, LLM rules, publishing) and the shared action catalog package `services/catalog` (`incident_catalog`: 10 actions, bounds, routes, proposal matching), now used by the fault controller and the live check (decisions 33, 34). The catalog exposed that the lock answer's pid exists only after apply; expected-answer columns are now filled after apply. Verified on the rebuilt stack.
 

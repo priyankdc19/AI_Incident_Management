@@ -73,9 +73,9 @@ Targets: a **24-run pilot** (2 per fault) first, then about **240 runs**: 80 his
 - Full campaign recorded; discard rate reported; test split frozen with checksum; history reports generated; STATUS.md updated.
 
 ## Checklist
-- [ ] Read AGENTS.md, MASTER_PROMPT.md, STATUS.md; confirm Phase 2 is closed
-- [ ] 3.1 `docs/DATASETS.md`: schemas, splits, sizes, quality criteria, LLM rules
-- [ ] 3.1b Single action-catalog source file
+- [x] Read AGENTS.md, MASTER_PROMPT.md, STATUS.md; confirm Phase 2 is closed
+- [x] 3.1 `docs/DATASETS.md`: schemas, splits, sizes, quality criteria, LLM rules
+- [x] 3.1b Single action-catalog source file
 - [ ] 3.2 Campaign runner + bundle writer; time per run measured
 - [ ] 3.2b 24-run pilot recorded; owner reviewed a sample
 - [ ] 3.3 Split, leakage, catalog and held-out validators pass

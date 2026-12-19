@@ -71,7 +71,6 @@ class FaultController:
             seed = request.seed if request.seed is not None else secrets.randbits(63)
             params = fault.params(seed, request.params)
             captured = fault.capture(self.targets)
-            expected = fault.expected(params, self.targets, captured)
             now = datetime.now(UTC)
             run = FaultRun(
                 run_id=uuid4(),
@@ -83,11 +82,10 @@ class FaultController:
                 started_at=now,
                 ended_at=None,
                 expires_at=now + self._auto_revert,
-                expected_root_cause=expected.root_cause,
-                expected_proposal=expected.proposal,
                 status=RunStatus.ACTIVE,
             )
             # Record first, so a crash mid-inject leaves an active run that startup cleanup reverts.
+            # The expected answer is added after apply: some need its result (the blocking pid).
             self._store.insert(run)
             try:
                 undo = fault.apply(self.targets, params) or {}

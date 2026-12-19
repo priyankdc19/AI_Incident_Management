@@ -10,6 +10,7 @@ from typing import Any
 
 import httpx
 import psycopg
+from incident_catalog import Proposal, Target, request_for
 
 ROOT = Path(__file__).resolve().parents[1]
 CONTROLLER_URL = "http://127.0.0.1:8002"
@@ -61,29 +62,11 @@ class Stack:
 
     def act(self, action: str, params: dict[str, Any]) -> None:
         """Apply one remediation catalog action the way IncidentPilot will."""
-        if action in ("escalate_to_human", "no_action_monitor"):
+        request = request_for(Proposal(action=action, params=params))
+        if request is None:
             return
-        if action == "restart_service":
-            self._ops.post(f"/ops/restart/{params['service']}").raise_for_status()
-            return
-        method, path, body = {
-            "set_api_concurrency_limit": ("PUT", "/admin/config/concurrency-limit", params),
-            "set_db_pool_size": ("PUT", "/admin/config/db-pool", params),
-            "set_feature_flag": (
-                "PUT",
-                f"/admin/flags/{params.get('name')}",
-                {"enabled": params.get("enabled")},
-            ),
-            "recreate_index": ("POST", f"/admin/indexes/{params.get('name')}/recreate", None),
-            "restore_worker_config": ("POST", "/admin/worker-config/restore", None),
-            "set_worker_concurrency": ("PUT", "/admin/worker/concurrency", params),
-            "terminate_blocking_session": (
-                "POST",
-                f"/admin/sessions/{params.get('pid')}/terminate",
-                None,
-            ),
-        }[action]
-        self._admin.request(method, path, json=body).raise_for_status()
+        client = self._ops if request.target is Target.RESTART_ENDPOINT else self._admin
+        client.request(request.method, request.path, json=request.body).raise_for_status()
 
     def rows_present(self, ids: list[int]) -> int:
         env = self._env

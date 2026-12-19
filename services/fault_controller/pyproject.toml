@@ -5,6 +5,7 @@ description = "Fault injection controller — breaks System A on purpose and hol
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "demo-app",
+    "incident-catalog",
     "fastapi>=0.168.3",
     "httpx>=0.29.0",
     "psycopg[binary]>=3.3.10",
@@ -22,4 +23,5 @@ build-backend = "hatchling.build"
 packages = ["src/fault_controller"]
 
 [tool.uv.sources]
+incident-catalog = { workspace = true }
 demo-app = { workspace = true }

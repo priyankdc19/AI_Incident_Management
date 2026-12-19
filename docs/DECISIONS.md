@@ -190,4 +190,26 @@ Each entry: date · decision · why · alternatives considered.
     moving parts), a lower in-flight cap (hides the stall as drops), Locust (a framework for a 250-line
     script). The fault controller's spike client keeps httpx: it runs inside the Docker network and passed
     every spike check.
+33. **2026-12-19 · The action catalog is a small shared package, `services/catalog` (`incident_catalog`).**
+    It defines every remediation action: code, parameters with bounds, kind (change, escalate, monitor), and the
+    HTTP route that executes it. It also decides when a proposal matches a label. The harness, the remediation
+    MCP server, the datasets and the fault controller import it. It depends only on pydantic, so the fault
+    controller image does not pull in agent or MCP libraries. Catalog bounds may be stricter than the admin API's
+    (remediation never sets worker concurrency to 0); a test checks they stay inside them. The controller's
+    expected proposals are now catalog `Proposal`s, which validate on construction. That exposed one gap: the
+    `lock_contention` answer needs the blocking pid, which exists only after apply, so the expected answer
+    columns are filled after apply and may be null in between (a run interrupted there is reverted and never
+    labelled). Alternatives: the catalog inside `incidentpilot` or `mcp_servers` (heavy dependencies for the
+    controller), or a copy per consumer (drift).
+34. **2026-12-19 · Bundles record named query results as of `observed_at`; splits come from a seeded plan.**
+    Details in `docs/DATASETS.md`. A bundle stores the result of a fixed, named set of PromQL queries over a
+    30-minute window, evaluated by Prometheus while recording, plus logs, change events, config, and database
+    activity samples. Nothing after `observed_at` (webhook + 60 s) is recorded, and replay treats it as "now".
+    The named query set is the metrics server's allowlist in Phase 4, so live and replay run the same
+    expressions; it is frozen before the full campaign. Splits are assigned in a seeded, shuffled plan before
+    recording. Each plan row is a seed group, retried with the same seeds if discarded, so no seeds cross
+    splits. Sizes: 77 history, 55 dev, 44 validation, 58 test (14 of them the held-out `lock_contention`).
+    Alternatives: raw TSDB snapshots replayed through a Prometheus per bundle (exact, but tens of MB per
+    bundle and a container per replay), raw samples with PromQL re-implemented in Python (parity risk),
+    splitting after recording (retries could leak across splits).
 

@@ -10,6 +10,7 @@ from abc import ABC, abstractmethod
 from enum import StrEnum
 from typing import Any, ClassVar, Literal
 
+from incident_catalog import Proposal
 from pydantic import BaseModel, ConfigDict, Field
 
 from demo_app.models import TRANSACTIONS_INDEX
@@ -40,13 +41,6 @@ class FaultType(StrEnum):
     FX_PROVIDER_ERRORS = "fx_provider_errors"
     BAD_INPUT_BATCH = "bad_input_batch"
     TRANSIENT_SPIKE = "transient_spike"
-
-
-class Proposal(BaseModel):
-    """A remediation catalog action and its arguments."""
-
-    action: str
-    params: dict[str, Any] = Field(default_factory=dict)
 
 
 class Expected(BaseModel):

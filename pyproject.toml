@@ -5,6 +5,7 @@ description = "IncidentPilot AI — agentic incident management (workspace root)
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "demo-app",
+    "incident-catalog",
     "fault-controller",
     "incidentpilot",
     "mcp-servers",
@@ -24,6 +25,7 @@ members = ["services/*"]
 
 [tool.uv.sources]
 demo-app = { workspace = true }
+incident-catalog = { workspace = true }
 fault-controller = { workspace = true }
 incidentpilot = { workspace = true }
 mcp-servers = { workspace = true }

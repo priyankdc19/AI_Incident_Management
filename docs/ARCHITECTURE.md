@@ -37,6 +37,7 @@ services/demo_app/          Phase 1  FastAPI app + worker + admin API + FX stub 
 services/fault_controller/  Phase 2  fault injection, noise, restart endpoint, hidden ground truth
 services/incidentpilot/     Phase 4-9 agents, harness, RAG, API, evals, improvement agent (System B)
 services/mcp_servers/       Phase 4  metrics, logs, platform, remediation MCP servers (live and replay)
+services/catalog/           Phase 3  shared action catalog and recorded query set (incident_catalog)
 datasets/                   Phase 3  campaign runner, bundles, splits, baselines, manifests
 frontend/                   Phase 8  React dashboard
 infra/                      Phase 0+ docker-compose, prometheus, alertmanager, loki config

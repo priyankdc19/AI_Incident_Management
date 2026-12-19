@@ -10,6 +10,7 @@ from typing import Any, LiteralString, cast
 from uuid import UUID
 
 import psycopg
+from incident_catalog import Proposal
 from psycopg.sql import SQL, Identifier, Literal
 from pydantic import BaseModel
 from sqlalchemy import (
@@ -32,7 +33,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.types import Uuid
 
-from fault_controller.faults import FaultType, Proposal
+from fault_controller.faults import FaultType
 from fault_controller.settings import Settings
 
 SCHEMA = "ground_truth"
@@ -51,8 +52,9 @@ fault_runs = Table(
     Column("started_at", DateTime(timezone=True), nullable=False),
     Column("ended_at", DateTime(timezone=True)),
     Column("expires_at", DateTime(timezone=True), nullable=False),
-    Column("expected_root_cause", Text, nullable=False),
-    Column("expected_proposal", JSONB, nullable=False),
+    # Null only between insert and apply; a run that never got them was never applied.
+    Column("expected_root_cause", Text),
+    Column("expected_proposal", JSONB),
     Column("status", String(20), nullable=False),
     # Change events written with the run: the fault's own one and an earlier decoy, if any.
     Column("context", JSONB, nullable=False, server_default=text("'{}'::jsonb")),
@@ -82,8 +84,8 @@ class FaultRun(BaseModel):
     started_at: datetime
     ended_at: datetime | None
     expires_at: datetime
-    expected_root_cause: str
-    expected_proposal: Proposal
+    expected_root_cause: str | None = None
+    expected_proposal: Proposal | None = None
     status: RunStatus
     context: dict[str, Any] = {}
 
@@ -177,6 +179,14 @@ def setup_database(settings: Settings) -> None:
             conn,
             "ALTER TABLE ground_truth.fault_runs "
             "ADD COLUMN IF NOT EXISTS context JSONB NOT NULL DEFAULT '{{}}'::jsonb",
+        )
+        # Tables created while the expected answer was required at insert.
+        _ddl(
+            conn,
+            "ALTER TABLE ground_truth.fault_runs ALTER COLUMN expected_root_cause DROP NOT NULL",
+        )
+        _ddl(
+            conn, "ALTER TABLE ground_truth.fault_runs ALTER COLUMN expected_proposal DROP NOT NULL"
         )
         _ddl(conn, "RESET ROLE")
         _ddl(conn, "GRANT USAGE ON SCHEMA ground_truth TO {}", evaluator)

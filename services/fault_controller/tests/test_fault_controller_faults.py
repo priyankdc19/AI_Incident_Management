@@ -5,6 +5,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from incident_catalog import Proposal
 from pydantic import ValidationError
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import DBAPIError
@@ -15,9 +16,14 @@ from fault_controller.app import create_app
 from fault_controller.controller import FaultController, InjectRequest
 from fault_controller.fakes import FakeDocker, FakeFx, FakeTraffic
 from fault_controller.faults import FAULTS, FaultType
-from fault_controller.ground_truth import RunStatus, RunStore
+from fault_controller.ground_truth import FaultRun, RunStatus, RunStore
 from fault_controller.settings import Settings
 from fault_controller.targets import Targets
+
+
+def _expected(run: FaultRun) -> Proposal:
+    assert run.expected_proposal is not None
+    return run.expected_proposal
 
 
 def _scalar(engine: Engine, sql: str, **params: Any) -> Any:
@@ -154,9 +160,9 @@ def test_expected_answer_is_recorded_with_the_run(
     run, _ = controller.inject(FaultType.API_CONCURRENCY_LIMIT_TOO_LOW, InjectRequest(seed=9))
     stored = store.get(run.run_id)
     assert stored is not None
-    assert stored.expected_proposal.action == "set_api_concurrency_limit"
-    assert stored.expected_proposal.params == {"limit": 32}
-    assert f"limit {run.params['limit']}" in stored.expected_root_cause
+    assert _expected(stored).action == "set_api_concurrency_limit"
+    assert _expected(stored).params == {"limit": 32}
+    assert f"limit {run.params['limit']}" in str(stored.expected_root_cause)
     assert stored.seed == 9 and stored.previous == {"max_in_flight_requests": None}
 
 
@@ -204,7 +210,7 @@ def test_fx_provider_errors_sets_error_rate_and_revert_undoes_the_fix_too(
 ) -> None:
     run, _ = controller.inject(FaultType.FX_PROVIDER_ERRORS, InjectRequest(seed=2))
     assert 0.8 <= fx.state["error_rate"] <= 1.0
-    assert run.expected_proposal.params == {"name": "fx_cached_rates", "enabled": True}
+    assert _expected(run).params == {"name": "fx_cached_rates", "enabled": True}
     targets.demo_db.set_flag("fx_cached_rates", True)
     controller.revert(run.run_id)
     assert fx.state == {"delay_seconds": 0.0, "error_rate": 0.0}
@@ -238,10 +244,10 @@ def test_lock_contention_holds_row_locks_from_a_plain_named_session(
         pid=pid,
     )
     assert session == ("reporting-batch", "idle in transaction", False)
-    assert run.expected_proposal.action == "terminate_blocking_session"
-    assert run.expected_proposal.params == {"pid": pid}
+    assert _expected(run).action == "terminate_blocking_session"
+    assert _expected(run).params == {"pid": pid}
     stored = store.get(run.run_id)
-    assert stored is not None and stored.expected_proposal.params == {"pid": pid}
+    assert stored is not None and _expected(stored).params == {"pid": pid}
     controller.revert(run.run_id)
     assert _lock_free(demo_engine, 1)
 
@@ -275,7 +281,7 @@ def test_bad_input_batch_fails_reconciliation_and_revert_removes_it(
         FaultType.BAD_INPUT_BATCH, InjectRequest(params={"form": form, "rows": 4})
     )
     assert len(run.previous["inserted_ids"]) == 4
-    assert run.expected_proposal.action == "escalate_to_human"
+    assert _expected(run).action == "escalate_to_human"
     with demo_engine.begin() as conn:
         # Rolled back: the next real reconciliation still sees the rows.
         assert reconcile(conn)["mismatches"] >= 1
@@ -290,6 +296,6 @@ def test_transient_spike_starts_a_burst_and_revert_stops_it(
     run, _ = controller.inject(FaultType.TRANSIENT_SPIKE, InjectRequest(seed=8))
     accounts = _scalar(demo_engine, "SELECT count(*) FROM accounts")
     assert traffic.burst == (run.params["extra_rate"], run.params["seconds"], accounts)
-    assert run.expected_proposal.action == "no_action_monitor"
+    assert _expected(run).action == "no_action_monitor"
     controller.revert(run.run_id)
     assert traffic.burst is None
