@@ -39,7 +39,7 @@ ignore = []
 known-first-party = ["demo_app", "fault_controller", "incidentpilot", "mcp_servers"]
 
 [tool.ruff.lint.per-file-ignores]
-"**/tests/**" = ["S101"]  # assert is fine in tests
+"**/tests/**" = ["S101", "S311"]  # assert and seeded random are fine in tests
 "scripts/load.py" = ["S311"]  # seeded, reproducible load, not cryptography
 "scripts/tests/**" = ["S101", "S311"]
 

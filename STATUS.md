@@ -1,7 +1,7 @@
 # STATUS — IncidentPilot AI
 
 **Current phase:** Phase 2 — Fault injection controller
-**Next task:** Phase 2 — Fault injection controller, task 2.2 (`docs/prompts/PHASE_02_FAULT_INJECTION.md`).
+**Next task:** Phase 2 — Fault injection controller, task 2.3 (`docs/prompts/PHASE_02_FAULT_INJECTION.md`).
 **Blockers:** none.
 
 Detailed per-task checklists and success criteria live at the bottom of each `docs/prompts/PHASE_*.md` file.
@@ -22,7 +22,7 @@ Estimates for Phases 2–9 were revised on 2026-12-18 (see log); the phase files
 ## Phase checklist
 - [x] **Phase 0 — Foundation** (estimated 1–2 days, took about 1 day) · `PHASE_00_FOUNDATION.md` — 10 of 10 tasks done — success criteria met
 - [x] **Phase 1 — Demo financial app** (estimated 4–5 days, took about 6 hours) · `PHASE_01_DEMO_APP.md` — tasks 1.1–1.4 done — success criteria met
-- [ ] **Phase 2 — Fault injection controller** (1 day) · `PHASE_02_FAULT_INJECTION.md` — task 2.1 done
+- [ ] **Phase 2 — Fault injection controller** (1 day) · `PHASE_02_FAULT_INJECTION.md` — tasks 2.1–2.2 done
 - [ ] **Phase 3 — Fault campaign + datasets** (1 day + about 20 h of machine time over 2–3 nights) · `PHASE_03_DATASETS.md`
 - [ ] **Phase 4 — MCP servers + Agentic RAG** (1 day) · `PHASE_04_MCP_RAG.md`
 - [ ] **Phase 5 — LangGraph agents + memory** (1–2 days; prompt tuning) · `PHASE_05_AGENTS_MEMORY.md`
@@ -49,3 +49,5 @@ Estimates for Phases 2–9 were revised on 2026-12-18 (see log); the phase files
 - 2026-12-18 — CI green on GitHub for the 1.4 push (run 50296468659). Phase 1 complete.
 - 2026-12-18 — Estimates revised: Phases 0–1 took about 1 day and 6 hours against 1–2 and 4–5 days, because the original estimates assumed a solo developer writing and learning everything. Coding phases cut to about 1 day each; machine time (Phase 3 fault runs, about 20 h) and result-driven tuning (Phases 5 and 7) are kept with a margin. Total about 8–10 working days plus 2–3 nights of runs, down from about 30 days.
 - 2026-12-19 — 2.1 done: fault controller service (inject / revert / active with its own key, seeded variants, idempotent revert, 15 min auto-revert, startup cleanup), `/ops/restart` with its own key and allowlist, runs in the `ground_truth` schema (IncidentPilot role denied, checked live), 8 faults (decision 28). Live check at 100 requests/s variable load: all 8 fire their expected alert in 45–121 s and clear within 100 s of revert. **Issues found:** `db_pool_too_small` never fired (requests hold a connection 3–5 ms, so even one connection serves the peak) and was replaced by `api_concurrency_limit_too_low` (the in-flight limit is now a runtime setting with an admin action); `bad_feature_flag` gave about 4% errors, under the 5% alert, and now fails any quote from or to CHF/JPY (decision 29). `scripts/load.py` stalled once at its 1,000-request client cap while the API stayed healthy; to look at in 2.3.
+- 2026-12-19 — 2.2 done: seeded noise generator (`/noise/start|stop`: routine change events, harmless flag toggles, harmless bad requests), own neutral change event in 60% of config-fault runs, decoys in 30% of runs, run `context` column; faults `lock_contention`, `fx_provider_errors`, `bad_input_batch`, `transient_spike`; leak-word test (static text, alerting config, demo app code, runtime text under every fault and the noise) (decision 30). Live check with noise on: 6 min of noise alone fires nothing; lock 76 s, FX errors 91 s, bad input 20 s (ReconciliationMismatch), spike fires and clears on its own. **Issues found:** spike at +250/s did nothing (raised to +400–500/s for 120–180 s); a noise "warning" transfer was a real $5 transfer (fixed, and now tested against the real API); lock contention shows as errors on all endpoints, not "reads fine" (SPEC updated).
+

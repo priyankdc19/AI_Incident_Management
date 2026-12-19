@@ -7,12 +7,13 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 from sqlalchemy import Engine, text
+from sqlalchemy.exc import DBAPIError
 
 from demo_app.models import TRANSACTIONS_INDEX
-from demo_app.worker import WorkerConfig
+from demo_app.worker import WorkerConfig, reconcile
 from fault_controller.app import create_app
 from fault_controller.controller import FaultController, InjectRequest
-from fault_controller.fakes import FakeDocker, FakeFx
+from fault_controller.fakes import FakeDocker, FakeFx, FakeTraffic
 from fault_controller.faults import FAULTS, FaultType
 from fault_controller.ground_truth import RunStatus, RunStore
 from fault_controller.settings import Settings
@@ -22,6 +23,11 @@ from fault_controller.targets import Targets
 def _scalar(engine: Engine, sql: str, **params: Any) -> Any:
     with engine.connect() as conn:
         return conn.execute(text(sql), params).scalar()
+
+
+def _row(engine: Engine, sql: str, **params: Any) -> Any:
+    with engine.connect() as conn:
+        return tuple(conn.execute(text(sql), params).one())
 
 
 def _concurrency_limit(engine: Engine) -> Any:
@@ -116,10 +122,11 @@ def test_api_down_stops_and_revert_starts_the_api(
 
 
 @pytest.mark.parametrize("fault_type", list(FaultType))
-def test_inject_and_revert_record_no_change_event(
+def test_without_own_event_or_decoy_nothing_is_recorded(
     controller: FaultController, demo_engine: Engine, fault_type: FaultType
 ) -> None:
-    run, _ = controller.inject(fault_type, InjectRequest(seed=1))
+    quiet = InjectRequest(seed=1, own_change_event=False, decoy=False)
+    run, _ = controller.inject(fault_type, quiet)
     controller.revert(run.run_id)
     assert _scalar(demo_engine, "SELECT count(*) FROM change_events") == 0
 
@@ -190,3 +197,99 @@ def test_startup_reverts_runs_left_active(
     finished = store.get(run.run_id)
     assert finished is not None and finished.status == RunStatus.AUTO_REVERTED
     assert _flag("fx_rounding_v2")(demo_engine) is False
+
+
+def test_fx_provider_errors_sets_error_rate_and_revert_undoes_the_fix_too(
+    controller: FaultController, fx: FakeFx, targets: Targets
+) -> None:
+    run, _ = controller.inject(FaultType.FX_PROVIDER_ERRORS, InjectRequest(seed=2))
+    assert 0.8 <= fx.state["error_rate"] <= 1.0
+    assert run.expected_proposal.params == {"name": "fx_cached_rates", "enabled": True}
+    targets.demo_db.set_flag("fx_cached_rates", True)
+    controller.revert(run.run_id)
+    assert fx.state == {"delay_seconds": 0.0, "error_rate": 0.0}
+    assert targets.demo_db.flag("fx_cached_rates") is False
+
+
+def _lock_free(engine: Engine, account_id: int) -> bool:
+    with engine.begin() as conn:
+        conn.execute(text("SET LOCAL lock_timeout = '200ms'"))
+        try:
+            conn.execute(
+                text("SELECT id FROM accounts WHERE id = :id FOR UPDATE"), {"id": account_id}
+            )
+        except DBAPIError:
+            return False
+    return True
+
+
+def test_lock_contention_holds_row_locks_from_a_plain_named_session(
+    controller: FaultController, store: RunStore, demo_engine: Engine
+) -> None:
+    run, _ = controller.inject(
+        FaultType.LOCK_CONTENTION, InjectRequest(params={"locked_share": 1.0})
+    )
+    assert not _lock_free(demo_engine, 1)
+    pid = run.previous["blocking_pid"]
+    session = _row(
+        demo_engine,
+        "SELECT a.application_name, a.state, r.rolsuper FROM pg_stat_activity a "
+        "JOIN pg_roles r ON r.rolname = a.usename WHERE a.pid = :pid",
+        pid=pid,
+    )
+    assert session == ("reporting-batch", "idle in transaction", False)
+    assert run.expected_proposal.action == "terminate_blocking_session"
+    assert run.expected_proposal.params == {"pid": pid}
+    stored = store.get(run.run_id)
+    assert stored is not None and stored.expected_proposal.params == {"pid": pid}
+    controller.revert(run.run_id)
+    assert _lock_free(demo_engine, 1)
+
+
+def test_lock_contention_revert_after_the_session_was_ended(
+    controller: FaultController, demo_engine: Engine
+) -> None:
+    run, _ = controller.inject(FaultType.LOCK_CONTENTION, InjectRequest(seed=1))
+    _scalar(demo_engine, "SELECT pg_terminate_backend(:pid)", pid=run.previous["blocking_pid"])
+    assert controller.revert(run.run_id).status == RunStatus.REVERTED
+    assert _lock_free(demo_engine, 1)
+
+
+def test_lock_contention_locks_only_the_drawn_share(
+    controller: FaultController, demo_engine: Engine
+) -> None:
+    controller.inject(FaultType.LOCK_CONTENTION, InjectRequest(params={"locked_share": 0.5}))
+    accounts = _scalar(demo_engine, "SELECT count(*) FROM accounts")
+    assert not _lock_free(demo_engine, accounts // 2)
+    assert _lock_free(demo_engine, accounts)
+
+
+@pytest.mark.parametrize("form", ["negative_amount", "unknown_kind", "unbalanced_transfer"])
+def test_bad_input_batch_fails_reconciliation_and_revert_removes_it(
+    controller: FaultController, demo_engine: Engine, form: str
+) -> None:
+    with demo_engine.begin() as conn:
+        assert reconcile(conn)["mismatches"] == 0
+    rows_before = _scalar(demo_engine, "SELECT count(*) FROM transactions")
+    run, _ = controller.inject(
+        FaultType.BAD_INPUT_BATCH, InjectRequest(params={"form": form, "rows": 4})
+    )
+    assert len(run.previous["inserted_ids"]) == 4
+    assert run.expected_proposal.action == "escalate_to_human"
+    with demo_engine.begin() as conn:
+        # Rolled back: the next real reconciliation still sees the rows.
+        assert reconcile(conn)["mismatches"] >= 1
+        conn.rollback()
+    controller.revert(run.run_id)
+    assert _scalar(demo_engine, "SELECT count(*) FROM transactions") == rows_before
+
+
+def test_transient_spike_starts_a_burst_and_revert_stops_it(
+    controller: FaultController, traffic: FakeTraffic, demo_engine: Engine
+) -> None:
+    run, _ = controller.inject(FaultType.TRANSIENT_SPIKE, InjectRequest(seed=8))
+    accounts = _scalar(demo_engine, "SELECT count(*) FROM accounts")
+    assert traffic.burst == (run.params["extra_rate"], run.params["seconds"], accounts)
+    assert run.expected_proposal.action == "no_action_monitor"
+    controller.revert(run.run_id)
+    assert traffic.burst is None

@@ -54,6 +54,8 @@ fault_runs = Table(
     Column("expected_root_cause", Text, nullable=False),
     Column("expected_proposal", JSONB, nullable=False),
     Column("status", String(20), nullable=False),
+    # Change events written with the run: the fault's own one and an earlier decoy, if any.
+    Column("context", JSONB, nullable=False, server_default=text("'{}'::jsonb")),
     # At most one active fault at a time.
     Index(
         "ix_fault_runs_one_active",
@@ -83,6 +85,7 @@ class FaultRun(BaseModel):
     expected_root_cause: str
     expected_proposal: Proposal
     status: RunStatus
+    context: dict[str, Any] = {}
 
 
 class RunStore:
@@ -103,6 +106,10 @@ class RunStore:
         return self._select(
             (fault_runs.c.status == RunStatus.ACTIVE) & (fault_runs.c.expires_at <= now)
         )
+
+    def update(self, run_id: UUID, **values: Any) -> None:
+        with self._engine.begin() as conn:
+            conn.execute(update(fault_runs).where(fault_runs.c.run_id == run_id).values(**values))
 
     def finish(self, run_id: UUID, status: RunStatus, ended_at: datetime) -> FaultRun:
         with self._engine.begin() as conn:
@@ -165,9 +172,27 @@ def setup_database(settings: Settings) -> None:
         _ddl(conn, "REVOKE ALL ON SCHEMA ground_truth FROM PUBLIC")
         _ddl(conn, "SET ROLE {}", controller)
         metadata.create_all(conn)
+        # Tables created before the context column existed.
+        _ddl(
+            conn,
+            "ALTER TABLE ground_truth.fault_runs "
+            "ADD COLUMN IF NOT EXISTS context JSONB NOT NULL DEFAULT '{{}}'::jsonb",
+        )
         _ddl(conn, "RESET ROLE")
         _ddl(conn, "GRANT USAGE ON SCHEMA ground_truth TO {}", evaluator)
         _ddl(conn, "GRANT SELECT ON ALL TABLES IN SCHEMA ground_truth TO {}", evaluator)
+    engine.dispose()
+    _setup_demo_role(settings)
+
+
+def _setup_demo_role(settings: Settings) -> None:
+    """The non-superuser demo database login: it may read and lock account rows, nothing else."""
+    user = settings.reporting_db_user
+    engine = create_engine(settings.admin_url(settings.demo_db_name), isolation_level="AUTOCOMMIT")
+    with engine.connect() as conn:
+        _ensure_role(conn, user, settings.reporting_db_password.get_secret_value())
+        _ddl(conn, "GRANT CONNECT ON DATABASE {} TO {}", settings.demo_db_name, user)
+        _ddl(conn, "GRANT SELECT, UPDATE ON accounts TO {}", user)
     engine.dispose()
 
 

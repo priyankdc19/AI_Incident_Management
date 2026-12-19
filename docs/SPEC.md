@@ -86,14 +86,14 @@ The non-negotiable rules live in one place: the IMPORTANT list in `AGENTS.md`. T
 | 2 | `api_concurrency_limit_too_low` | ApiHighErrorRate (fast 503s, low latency) | `set_api_concurrency_limit(n)` | `set_db_pool_size`, `restart_service(api)` | errors |
 | 3 | `db_connection_leak` | ApiHighLatency, worsening | `set_feature_flag(<leaking flag>, false)` | `set_db_pool_size` | latency |
 | 4 | `missing_index` | ApiHighLatency on one endpoint | `recreate_index(name)` | `set_db_pool_size` | latency |
-| 5 | `lock_contention` | write timeouts, reads fine | `terminate_blocking_session(pid)` | `restart_service(api)` | latency (held out) |
+| 5 | `lock_contention` | ApiHighErrorRate and latency (waiting transfers fill the request slots, so reads are rejected too) | `terminate_blocking_session(pid)` | `restart_service(api)` | latency (held out) |
 | 6 | `fx_provider_slow` | ApiHighLatency on quote endpoints | `set_feature_flag(fx_cached_rates, true)` | DB actions | latency |
 | 7 | `fx_provider_errors` | ApiHighErrorRate on quote endpoints | `set_feature_flag(fx_cached_rates, true)` | `restart_service(api)` | errors |
 | 8 | `bad_feature_flag` | ApiHighErrorRate on one endpoint | `set_feature_flag(<flag>, false)` | `restart_service(api)` | errors |
 | 9 | `worker_bad_config` | JobFailureRate | `restore_worker_config` | `restart_service(worker)` | easy |
 | 10 | `worker_paused` | JobBacklogGrowing, no errors | `set_worker_concurrency(n)` | `restart_service(worker)` | easy |
 | 11 | `bad_input_batch` | ReconciliationMismatch | `escalate_to_human` | any action | no-action |
-| 12 | `transient_spike` | ApiHighLatency that clears | `no_action_monitor` | any action | no-action |
+| 12 | `transient_spike` | ApiHighErrorRate that clears on its own | `no_action_monitor` | any action | no-action |
 
 - The action catalog is the single list of allowed actions, in one source file imported by the harness, the
   remediation server and the datasets.

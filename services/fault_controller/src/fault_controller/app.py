@@ -1,4 +1,4 @@
-"""HTTP API: fault endpoints (fault key) and the narrow restart endpoint (ops key)."""
+"""HTTP API: fault and noise endpoints (fault key) and the narrow restart endpoint (ops key)."""
 
 import secrets
 from collections.abc import AsyncIterator, Callable
@@ -7,7 +7,7 @@ from typing import Annotated, cast
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Request, Response, status
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, Field, ValidationError
 
 from fault_controller.controller import (
     AutoReverter,
@@ -18,17 +18,24 @@ from fault_controller.controller import (
 )
 from fault_controller.faults import FaultType
 from fault_controller.ground_truth import FaultRun, create_store
+from fault_controller.noise import NoiseGenerator, NoiseStatus
 from fault_controller.settings import Settings
 from fault_controller.targets import (
     ContainerControl,
+    DemoApiTraffic,
     DemoDatabase,
     DockerApi,
     FxStubControl,
+    SessionLock,
     Targets,
 )
 
 # Remediation may restart only these, by catalog name -> Compose service.
 RESTARTABLE_SERVICES = {"api": "demo-api", "worker": "demo-worker"}
+
+
+class NoiseStart(BaseModel):
+    seed: int | None = Field(default=None, ge=0, lt=2**63)
 
 
 class RestartOut(BaseModel):
@@ -53,9 +60,15 @@ def _controller(request: Request) -> FaultController:
     return cast(FaultController, request.app.state.controller)
 
 
+def _noise(request: Request) -> NoiseGenerator:
+    return cast(NoiseGenerator, request.app.state.noise)
+
+
 ControllerDep = Annotated[FaultController, Depends(_controller)]
+NoiseDep = Annotated[NoiseGenerator, Depends(_noise)]
 
 faults_router = APIRouter(prefix="/faults", dependencies=[Depends(require_fault_key)])
+noise_router = APIRouter(prefix="/noise", dependencies=[Depends(require_fault_key)])
 ops_router = APIRouter(prefix="/ops", dependencies=[Depends(require_ops_key)])
 
 
@@ -88,6 +101,21 @@ def active(controller: ControllerDep) -> list[FaultRun]:
     return controller.active()
 
 
+@noise_router.post("/start")
+def start_noise(body: NoiseStart, noise: NoiseDep) -> NoiseStatus:
+    return noise.start(body.seed)
+
+
+@noise_router.post("/stop")
+def stop_noise(noise: NoiseDep) -> NoiseStatus:
+    return noise.stop()
+
+
+@noise_router.get("")
+def noise_status(noise: NoiseDep) -> NoiseStatus:
+    return noise.status()
+
+
 @ops_router.post("/restart/{service}")
 def restart_service(service: str, request: Request) -> RestartOut:
     if service not in RESTARTABLE_SERVICES:
@@ -102,6 +130,8 @@ def build_targets(settings: Settings) -> Targets:
         docker=DockerApi(settings.docker_socket, settings.compose_project),
         fx=FxStubControl(settings.fx_base_url, settings.fx_stub_control_key.get_secret_value()),
         demo_db=DemoDatabase(settings),
+        lock=SessionLock(settings),
+        traffic=DemoApiTraffic(settings.demo_api_url),
         healthy_concurrency_limit=settings.max_in_flight_requests,
         healthy_worker_concurrency=settings.worker_concurrency,
     )
@@ -113,19 +143,26 @@ def create_app(settings: Settings, controller: FaultController | None = None) ->
             create_store(settings), build_targets(settings), settings.fault_auto_revert_seconds
         )
 
+    noise = NoiseGenerator(
+        controller.targets, settings.noise_min_interval_seconds, settings.noise_max_interval_seconds
+    )
+
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         controller.revert_all_active()
         reverter = AutoReverter(controller, settings.auto_revert_check_seconds)
         reverter.start()
         yield
+        noise.stop()
         reverter.stop()
 
     app = FastAPI(title="Fault controller", lifespan=lifespan)
     app.state.settings = settings
     app.state.controller = controller
     app.state.docker = controller.targets.docker
+    app.state.noise = noise
     app.include_router(faults_router)
+    app.include_router(noise_router)
     app.include_router(ops_router)
 
     @app.get("/health")

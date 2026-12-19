@@ -40,6 +40,8 @@ x-fault-controller: &fault-controller
     SANDBOX_OPS_API_KEY: ${SANDBOX_OPS_API_KEY:?set SANDBOX_OPS_API_KEY in .env}
     FAULT_CONTROLLER_DB_USER: ${FAULT_CONTROLLER_DB_USER:-fault_controller}
     FAULT_CONTROLLER_DB_PASSWORD: ${FAULT_CONTROLLER_DB_PASSWORD:?set FAULT_CONTROLLER_DB_PASSWORD in .env}
+    REPORTING_DB_USER: ${REPORTING_DB_USER:-reporting}
+    REPORTING_DB_PASSWORD: ${REPORTING_DB_PASSWORD:?set REPORTING_DB_PASSWORD in .env}
 
 services:
   postgres:
@@ -139,7 +141,8 @@ services:
       - "8003:8003"
     mem_limit: 128m
 
-  # One-shot: database roles, the ground_truth schema and its grants.
+  # One-shot: database roles, the ground_truth schema and its grants. Runs after the demo schema
+  # exists, because the reporting role is granted rights on a demo table.
   fault-setup:
     <<: *fault-controller
     command: ["setup"]
@@ -151,8 +154,8 @@ services:
       INCIDENTPILOT_DB_USER: ${INCIDENTPILOT_DB_USER:-incidentpilot_app}
       INCIDENTPILOT_DB_PASSWORD: ${INCIDENTPILOT_DB_PASSWORD:?set INCIDENTPILOT_DB_PASSWORD in .env}
     depends_on:
-      postgres:
-        condition: service_healthy
+      demo-setup:
+        condition: service_completed_successfully
     mem_limit: 128m
 
   # The only container that mounts the Docker socket (decision 18). It joins group 0, which owns the
@@ -169,6 +172,7 @@ services:
       WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-2}
       FX_BASE_URL: http://fx-stub:8003
       FX_STUB_CONTROL_KEY: ${FX_STUB_CONTROL_KEY:?set FX_STUB_CONTROL_KEY in .env}
+      DEMO_API_URL: http://demo-api:8001
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
     group_add:

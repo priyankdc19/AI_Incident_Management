@@ -142,3 +142,29 @@ Each entry: date · decision · why · alternatives considered.
     Alternatives: a lower error-alert threshold (more false alarms for every fault), more traffic while the pool
     fault is active (the traffic change becomes a clue), or heavier database work per request (changes the
     baseline every other fault was calibrated on).
+30. **2026-12-19 · Noise, own change events, decoys and the last 4 faults.**
+    (1) Own change event: the 5 runtime-config faults and `missing_index` write one neutral event in 60% of runs
+    ("config update: api settings", "config update: worker settings", "feature flag rollout batch applied",
+    "database maintenance completed", actor `config-sync`); `api_down` and the external faults (lock, FX, bad
+    input, spike) never do. Decoy: 30% of runs get one plausible change from a frozen list (for example "config
+    update: cache settings"), timestamped 1–5 minutes before the run; it is written at inject time with an
+    earlier `occurred_at`, so no start delay is needed. Both choices come from the run seed (overridable) and are
+    stored in a new `context` column of the run record. (2) Noise (`POST /noise/start|stop`, seeded, every 60–240
+    s): a routine change event (deploys of unrelated services, certificate rotation, scaling, quota tweaks), a
+    real toggle of a flag no code reads (recorded in the admin API's own wording), or 1–3 ordinary bad client
+    requests that each leave a warning in the API log. Stopping noise restores the flags without an event. All
+    text is frozen in `noise_text.py`. (3) `lock_contention` holds `FOR UPDATE` locks on a drawn share of account
+    rows from a plain, non-superuser login `reporting` named `reporting-batch`, so the admin API's
+    `terminate_blocking_session` (which refuses superusers) can end it; the expected proposal carries that
+    session's pid, filled in after the session starts. `fx_provider_errors` sets the stub's error rate to 80–100%.
+    `bad_input_batch` writes 3–12 ledger rows reconciliation rejects (negative amount, unknown kind, or an unmatched
+    transfer leg) from a session named `ledger-import`; revert deletes them. `transient_spike` sends an extra
+    400–500 requests/s to the API from the controller for 120–180 s and then stops on its own (+250/s raised no
+    alert; +400/s for 120 s fired the error alert, which cleared 70 s after the burst). (4) Leak-word test:
+    change events, flag names and descriptions, worker config authors, session and role names, ledger kinds,
+    alerting config, and every identifier and non-docstring string in the demo app (a stack trace can show any
+    code line) are checked for fault names, "fault"/"inject" and cause words, both statically and while each fault
+    and the noise are active. Alternatives: a delayed start so the decoy is written in real time (adds a pending
+    run state; Phase 3 can still delay the inject itself), noise warnings logged by a new demo-app hook (a code
+    path that exists only for noise), and a superuser lock session (cannot be ended by the catalog action).
+

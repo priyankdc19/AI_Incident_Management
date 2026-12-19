@@ -1,22 +1,49 @@
 """The narrow channels into System A: Docker, the FX stub control, the demo database."""
 
+import asyncio
+import contextlib
 import json
+import random
+import threading
+import time
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any, Protocol
 
 import httpx
-from sqlalchemy import Connection, NullPool, create_engine, delete, desc, select, text, update
+import psycopg
+from sqlalchemy import (
+    Connection,
+    NullPool,
+    create_engine,
+    delete,
+    desc,
+    func,
+    select,
+    text,
+    update,
+)
 from sqlalchemy.dialects.postgresql import insert
 
 from demo_app.admin_ops import RECREATABLE_INDEXES
-from demo_app.models import FeatureFlag, ServiceConfig, WorkerConfigVersion
+from demo_app.models import (
+    Account,
+    ChangeEvent,
+    FeatureFlag,
+    ServiceConfig,
+    Transaction,
+    WorkerConfigVersion,
+)
 from fault_controller.settings import Settings
 
 DOCKER_TIMEOUT_SECONDS = 30.0
 HTTP_TIMEOUT_SECONDS = 10.0
 STOP_GRACE_SECONDS = 5
-# Neutral name: sessions are visible in pg_stat_activity.
+# Neutral names: sessions are visible in pg_stat_activity.
 DEMO_DB_APPLICATION_NAME = "platform-ops"
+LOCK_APPLICATION_NAME = "reporting-batch"
+IMPORT_APPLICATION_NAME = "ledger-import"
+BURST_MAX_IN_FLIGHT = 400
 
 
 class ContainerNotFoundError(Exception):
@@ -32,6 +59,17 @@ class ContainerControl(Protocol):
 class FxControl(Protocol):
     def read(self) -> dict[str, float]: ...
     def write(self, delay_seconds: float, error_rate: float) -> None: ...
+
+
+class LockControl(Protocol):
+    def hold(self, first_id: int, last_id: int) -> int: ...
+    def release(self) -> None: ...
+
+
+class TrafficControl(Protocol):
+    def request(self, method: str, path: str, body: dict[str, Any] | None) -> int: ...
+    def start_burst(self, rate: float, seconds: float, accounts: int) -> None: ...
+    def stop_burst(self) -> None: ...
 
 
 class DockerApi:
@@ -179,6 +217,121 @@ class DemoDatabase:
         with self._engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
             conn.execute(text(f"CREATE INDEX CONCURRENTLY IF NOT EXISTS {name} ON {definition}"))
 
+    def account_count(self) -> int:
+        with self._engine.connect() as conn:
+            return int(conn.execute(select(func.count()).select_from(Account)).scalar_one())
+
+    def record_change(self, kind: str, description: str, actor: str, occurred_at: datetime) -> None:
+        with self._engine.begin() as conn:
+            conn.execute(
+                insert(ChangeEvent).values(
+                    kind=kind, description=description, actor=actor, occurred_at=occurred_at
+                )
+            )
+
+    def insert_transactions(self, rows: list[dict[str, Any]]) -> list[int]:
+        """Write ledger rows the way an upstream importer would."""
+        with self._engine.begin() as conn:
+            conn.execute(text(f"SET LOCAL application_name = '{IMPORT_APPLICATION_NAME}'"))
+            ids = conn.execute(insert(Transaction).values(rows).returning(Transaction.id))
+            return [int(row_id) for row_id in ids.scalars()]
+
+    def delete_transactions(self, ids: list[int]) -> None:
+        with self._engine.begin() as conn:
+            conn.execute(delete(Transaction).where(Transaction.id.in_(ids)))
+
+
+class SessionLock:
+    """A plain client session that locks account rows and keeps its transaction open."""
+
+    def __init__(self, settings: Settings) -> None:
+        self._settings = settings
+        self._connection: psycopg.Connection[Any] | None = None
+
+    def hold(self, first_id: int, last_id: int) -> int:
+        self.release()
+        settings = self._settings
+        connection = psycopg.connect(
+            host=settings.postgres_host,
+            port=settings.postgres_port,
+            dbname=settings.demo_db_name,
+            user=settings.reporting_db_user,
+            password=settings.reporting_db_password.get_secret_value(),
+            application_name=LOCK_APPLICATION_NAME,
+            connect_timeout=10,
+        )
+        connection.execute(
+            "SELECT id FROM accounts WHERE id BETWEEN %s AND %s FOR UPDATE", (first_id, last_id)
+        )
+        self._connection = connection
+        return int(connection.info.backend_pid)
+
+    def release(self) -> None:
+        """Roll back and close. Also fine when the session was already ended from outside."""
+        if self._connection is not None:
+            self._connection.close()
+            self._connection = None
+
+
+class DemoApiTraffic:
+    """Requests to the demo API: single calls for noise, and an open-loop burst that ends itself."""
+
+    def __init__(self, base_url: str, transport: httpx.BaseTransport | None = None) -> None:
+        self._base_url = base_url
+        self._client = httpx.Client(
+            base_url=base_url, timeout=HTTP_TIMEOUT_SECONDS, transport=transport
+        )
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+
+    def request(self, method: str, path: str, body: dict[str, Any] | None) -> int:
+        return self._client.request(method, path, json=body).status_code
+
+    def start_burst(self, rate: float, seconds: float, accounts: int) -> None:
+        self.stop_burst()
+        self._stop.clear()
+        self._thread = threading.Thread(
+            target=lambda: asyncio.run(self._burst(rate, seconds, accounts)),
+            name="traffic-burst",
+            daemon=True,
+        )
+        self._thread.start()
+
+    def stop_burst(self) -> None:
+        self._stop.set()
+        if self._thread is not None:
+            self._thread.join(timeout=HTTP_TIMEOUT_SECONDS + 5)
+            self._thread = None
+
+    async def _burst(self, rate: float, seconds: float, accounts: int) -> None:
+        rng = random.Random()  # noqa: S311 - traffic shape, not security
+        limits = httpx.Limits(max_connections=BURST_MAX_IN_FLIGHT)
+        async with httpx.AsyncClient(
+            base_url=self._base_url, timeout=HTTP_TIMEOUT_SECONDS, limits=limits
+        ) as client:
+            in_flight: set[asyncio.Task[None]] = set()
+            start = time.monotonic()
+            sent = 0
+            while not self._stop.is_set() and time.monotonic() - start < seconds:
+                due = int((time.monotonic() - start) * rate) - sent
+                for _ in range(due):
+                    if len(in_flight) < BURST_MAX_IN_FLIGHT:
+                        path = f"/api/accounts/{rng.randint(1, accounts)}/transactions"
+                        task = asyncio.create_task(_get(client, path))
+                        in_flight.add(task)
+                        task.add_done_callback(in_flight.discard)
+                sent += due
+                await asyncio.sleep(0.01)
+            for task in in_flight:
+                task.cancel()
+            await asyncio.gather(*in_flight, return_exceptions=True)
+
+
+async def _get(client: httpx.AsyncClient, path: str) -> None:
+    # An overloaded API dropping requests is the point of a burst.
+    with contextlib.suppress(httpx.HTTPError):
+        await client.get(path)
+
 
 def _latest_worker_config(conn: Connection) -> dict[str, Any]:
     query = (
@@ -195,5 +348,7 @@ class Targets:
     docker: ContainerControl
     fx: FxControl
     demo_db: DemoDatabase
+    lock: LockControl
+    traffic: TrafficControl
     healthy_concurrency_limit: int
     healthy_worker_concurrency: int

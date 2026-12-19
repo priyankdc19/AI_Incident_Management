@@ -33,7 +33,8 @@ Once up: demo API http://127.0.0.1:8001/docs · Prometheus http://127.0.0.1:9090
 Loki http://127.0.0.1:3100. Traffic: `uv run python scripts/load.py` (modes `steady`, `variable`, `spike`; see `--help`).
 To run the demo app outside Docker instead: `uv run python -m demo_app setup | serve | worker | fx-stub`.
 Fault controller (local only, `X-API-Key`): http://127.0.0.1:8002/docs, for example
-`POST /faults/worker_paused/inject`, `GET /faults/active`, `POST /faults/{run_id}/revert`.
+`POST /faults/worker_paused/inject`, `GET /faults/active`, `POST /faults/{run_id}/revert`,
+`POST /noise/start` and `POST /noise/stop` (background change events and warnings).
 
 ## Docs
 - [Spec](docs/SPEC.md) · [Architecture](docs/ARCHITECTURE.md) · [Tech stack](docs/TECH_STACK.md) · [Decisions](docs/DECISIONS.md)

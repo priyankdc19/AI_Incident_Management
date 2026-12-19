@@ -12,15 +12,20 @@ from demo_app.admin_ops import RECREATABLE_INDEXES
 from demo_app.seed import FEATURE_FLAGS, SeedSizes, seed
 from fault_controller.app import create_app
 from fault_controller.controller import FaultController
-from fault_controller.fakes import FakeDocker, FakeFx
+from fault_controller.fakes import FakeDocker, FakeFx, FakeTraffic
 from fault_controller.ground_truth import RunStore, create_store, setup_database
 from fault_controller.settings import Settings
-from fault_controller.targets import DemoDatabase, Targets
+from fault_controller.targets import DemoDatabase, SessionLock, Targets
 
 FAULT_KEY = "test-fault-key"
 OPS_KEY = "test-ops-key"
 TEST_DATABASES = ("fault_demo_test", "fault_gt_test")
-TEST_ROLES = ("test_fault_controller", "test_eval_runner", "test_incidentpilot_app")
+TEST_ROLES = (
+    "test_fault_controller",
+    "test_eval_runner",
+    "test_incidentpilot_app",
+    "test_reporting",
+)
 SMALL_SIZES = SeedSizes(companies=5, records_per_company=4, accounts=25, transactions=2_000)
 
 
@@ -37,6 +42,8 @@ def settings() -> Settings:
         eval_runner_db_password=SecretStr("test-eval-pw"),
         incidentpilot_db_user="test_incidentpilot_app",
         incidentpilot_db_password=SecretStr("test-incidentpilot-pw"),
+        reporting_db_user="test_reporting",
+        reporting_db_password=SecretStr("test-reporting-pw"),
         max_in_flight_requests=32,
         worker_concurrency=2,
     )
@@ -96,11 +103,32 @@ def fx() -> FakeFx:
 
 
 @pytest.fixture
-def targets(settings: Settings, docker: FakeDocker, fx: FakeFx, demo_engine: Engine) -> Targets:
+def traffic() -> FakeTraffic:
+    return FakeTraffic()
+
+
+@pytest.fixture
+def lock(settings: Settings) -> Iterator[SessionLock]:
+    session_lock = SessionLock(settings)
+    yield session_lock
+    session_lock.release()
+
+
+@pytest.fixture
+def targets(
+    settings: Settings,
+    docker: FakeDocker,
+    fx: FakeFx,
+    traffic: FakeTraffic,
+    lock: SessionLock,
+    demo_engine: Engine,
+) -> Targets:
     return Targets(
         docker=docker,
         fx=fx,
         demo_db=DemoDatabase(settings),
+        lock=lock,
+        traffic=traffic,
         healthy_concurrency_limit=settings.max_in_flight_requests,
         healthy_worker_concurrency=settings.worker_concurrency,
     )
@@ -116,6 +144,10 @@ def reset_state(request: pytest.FixtureRequest) -> Iterator[None]:
     with demo.begin() as conn:
         conn.execute(text("DELETE FROM service_config"))
         conn.execute(text("DELETE FROM change_events"))
+        conn.execute(
+            text("DELETE FROM transactions WHERE id > :seeded"),
+            {"seeded": SMALL_SIZES.transactions},
+        )
         conn.execute(text("DELETE FROM worker_config_versions WHERE id > 1"))
         conn.execute(text("UPDATE worker_config_versions SET known_good = true WHERE id = 1"))
         for name, (enabled, _) in FEATURE_FLAGS.items():

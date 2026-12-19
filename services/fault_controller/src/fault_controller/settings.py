@@ -27,16 +27,24 @@ class Settings(BaseSettings):
     eval_runner_db_password: SecretStr = SecretStr("")
     incidentpilot_db_user: str = "incidentpilot_app"
     incidentpilot_db_password: SecretStr = SecretStr("")
+    # A plain (non-superuser) login in the demo database, used by faults that act like another
+    # client of it. The admin API can only end sessions of non-superusers.
+    reporting_db_user: str = "reporting"
+    reporting_db_password: SecretStr = SecretStr("")
 
     # The demo app's healthy defaults (same variables the demo app reads).
     max_in_flight_requests: int = 32
     worker_concurrency: int = 2
 
+    demo_api_url: str = "http://127.0.0.1:8001"
     fx_base_url: str = "http://127.0.0.1:8003"
     fx_stub_control_key: SecretStr = SecretStr("")
 
     docker_socket: str = "/var/run/docker.sock"
     compose_project: str = "incidentpilot"
+
+    noise_min_interval_seconds: float = 60.0
+    noise_max_interval_seconds: float = 240.0
 
     fault_auto_revert_seconds: float = 900.0
     auto_revert_check_seconds: float = 5.0

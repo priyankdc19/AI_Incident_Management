@@ -90,15 +90,14 @@ experiment, add realistic noise, and keep the true cause hidden from IncidentPil
 
 ## Checklist
 - [x] Read AGENTS.md, MASTER_PROMPT.md, STATUS.md; confirm Phase 1 is closed
-- [ ] Owner background reading done (SRE chapters, RED/USE, chaos catalogs, postmortems)
 - [x] 2.1 Controller API (inject / revert / active) protected by API key; variants from a seed
 - [x] 2.1b Runs stored in `ground_truth` schema; IncidentPilot DB role denied
 - [x] 2.1c First 8 faults implemented
 - [x] 2.1d `/ops/restart` with own key (`SANDBOX_OPS_API_KEY` in `.env.example`) and allowlist
 - [x] 2.1e Idempotent revert; auto-revert timeout and startup cleanup
-- [ ] 2.2 Noise generator, uncertain own-change event, decoys
-- [ ] 2.2b Remaining 4 faults implemented
-- [ ] 2.2c Leak-word test passes
+- [x] 2.2 Noise generator, uncertain own-change event, decoys
+- [x] 2.2b Remaining 4 faults implemented
+- [x] 2.2c Leak-word test passes
 - [ ] 2.3 Inject–fix–recover check passes for all 12 faults
 - [ ] 2.3b `docs/FAULTS.md` written with check results
 - [ ] `.\tasks.ps1 check` passes; STATUS.md updated; one-line log entry added

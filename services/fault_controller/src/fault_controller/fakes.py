@@ -1,4 +1,6 @@
-"""In-memory stand-ins for Docker and the FX stub control, used by tests."""
+"""In-memory stand-ins for Docker, the FX stub control and demo API traffic, used by tests."""
+
+from typing import Any
 
 
 class FakeDocker:
@@ -30,3 +32,19 @@ class FakeFx:
 
     def write(self, delay_seconds: float, error_rate: float) -> None:
         self.state = {"delay_seconds": delay_seconds, "error_rate": error_rate}
+
+
+class FakeTraffic:
+    def __init__(self) -> None:
+        self.requests: list[tuple[str, str]] = []
+        self.burst: tuple[float, float, int] | None = None
+
+    def request(self, method: str, path: str, body: dict[str, Any] | None) -> int:
+        self.requests.append((method, path))
+        return 404
+
+    def start_burst(self, rate: float, seconds: float, accounts: int) -> None:
+        self.burst = (rate, seconds, accounts)
+
+    def stop_burst(self) -> None:
+        self.burst = None

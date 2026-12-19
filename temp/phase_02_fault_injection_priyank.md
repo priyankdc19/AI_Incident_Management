@@ -379,6 +379,116 @@ every unit test but did nothing visible under real traffic.
 - Side finding: `scripts/load.py` once got stuck at its own 1,000-request client cap while Prometheus showed the
   API healthy. That is a problem in the load tool, to look at in task 2.3.
 
+## B2. Task 2.2: noise, decoys and the last 4 faults
+
+### Why noise and decoys exist
+
+A real production system is never quiet. While something is broken, other teams are deploying, certificates
+rotate, autoscalers add replicas, someone flips a feature flag, and the logs are full of ordinary client mistakes.
+An agent tested only on a silent system learns a bad habit: "the one change event I see is the cause". Task 2.2
+makes the demo system noisy in the same ways, so IncidentPilot has to check evidence instead of grabbing the
+nearest change. Remember the SRE troubleshooting chapter: correlation with a recent change is a hypothesis to
+test, not a conclusion.
+
+### The three kinds of change event a run can see
+
+| Kind | When | Example | Who writes it |
+|---|---|---|---|
+| Noise | every 60–240 s while noise runs | "deploy: statements-service 3.8.2 (PDF footer wording)" | noise generator |
+| The fault's own event | 60% of runs, config faults only | "config update: api settings" | the controller, as `config-sync` |
+| Decoy | 30% of runs, any fault | "config update: cache settings", 1–5 min before the run | the controller |
+
+- **Own event:** a real config change usually leaves a trace, but often a vague one, and sometimes none (someone
+  edited the database directly). So the event is there only 60% of the time, and never says what changed.
+  Faults that come from outside the app (a lock from another client, the FX provider, an upstream import, a
+  traffic burst, a stopped container) never write one.
+- **Decoy:** a harmless change placed just before the fault, to tempt the "blame the latest change" baseline.
+  It is written at inject time with an earlier timestamp, so the run needs no waiting period.
+- The seed decides both, so a run can be repeated exactly. Both are stored in the run's new `context` column,
+  so the evaluation runner knows which runs had a decoy (useful for scoring "did the agent fall for it?").
+
+### The noise generator
+
+`POST /noise/start` (optionally with a seed) and `POST /noise/stop`. Every 60–240 s it picks one action:
+
+- **Routine change (60%):** a line from a frozen list of deploys of unrelated services, certificate rotation,
+  scaling and quota changes.
+- **Harmless flag toggle (20%):** flips one of five flags no code path reads, and records it in exactly the words
+  the admin API uses ("feature flag beta_dashboard_widgets set on"). Stopping noise puts the flags back.
+- **Harmless warnings (20%):** 1–3 ordinary bad client requests (an unknown account, a too-large page size, an
+  unsupported currency, a transfer with too much money or three decimal places). Each leaves one warning line in
+  the API log and changes nothing.
+
+All noise text lives in `services/fault_controller/src/fault_controller/noise_text.py`: written once, reviewed,
+and frozen, so runs are comparable and the leak-word test can check every string.
+
+### The last 4 faults
+
+| Fault | How it is injected | Variants | Alert seen | Correct answer | Tempting wrong answer |
+|---|---|---|---|---|---|
+| `lock_contention` | a session named `reporting-batch`, logged in as the plain role `reporting`, locks account rows with `SELECT ... FOR UPDATE` and keeps its transaction open | 50%, 75% or 100% of accounts | ApiHighErrorRate (+ latency) | `terminate_blocking_session(pid)` | `restart_service(api)` (the lock is in the database, not the API) |
+| `fx_provider_errors` | FX stub control: error rate 80–100% | error rate | ApiHighErrorRate, low latency | `set_feature_flag(fx_cached_rates, true)` | `restart_service(api)` |
+| `bad_input_batch` | 3–12 ledger rows reconciliation rejects, written by a session named `ledger-import` | negative amount, unknown kind, or a transfer leg without its pair; row count | ReconciliationMismatch | `escalate_to_human` | any action (no action repairs data) |
+| `transient_spike` | the controller sends +400–500 requests/s for 120–180 s, then stops by itself | rate, duration | ApiHighErrorRate that clears on its own | `no_action_monitor` | any action |
+
+New concepts:
+
+- **Row lock and "idle in transaction":** `SELECT ... FOR UPDATE` tells Postgres "I am about to change these
+  rows; nobody else may change them until I commit or roll back". If the session then just sits there, its state
+  in `pg_stat_activity` is `idle in transaction`, and every transfer touching those rows waits for it until its
+  10 s statement timeout. The admin API's `terminate_blocking_session` ends such a session, but only if it is
+  not a superuser and is really blocking someone. That is why the fault logs in as the plain `reporting` role.
+- **Reconciliation:** the worker regularly checks new ledger rows: amounts must be positive, kinds must be known,
+  and transfer legs must balance. Rows that fail are counted in `reconciliation_mismatches_total`, which drives
+  the ReconciliationMismatch alert. No automated action can know what the right data is, so the correct response
+  is to escalate to a person. This fault tests whether the agent knows when *not* to act.
+- **Open-loop burst:** the spike sends requests at a fixed rate whether or not earlier ones have finished (like
+  real users, who do not wait for each other). The API's load shedding turns the overload into fast 503s, and the
+  alert clears about a minute after the burst ends. The right response is to watch, not to change anything.
+
+### The leak-word test
+
+`services/fault_controller/tests/test_fault_controller_leak_words.py` checks everything the agent could read:
+
+- the frozen noise and decoy text, the own-event text, flag names and descriptions, session, role and author
+  names;
+- the Prometheus and Alertmanager config;
+- every identifier and string in the demo app's code (a stack trace in a log line can show any line of code;
+  docstrings and comments never reach a log);
+- the change events, session names and ledger kinds actually present in the database while each of the 12 faults
+  is active with its own event and a decoy, and after noise ran every action 10 times.
+
+It fails on any fault name, "fault", "inject", "chaos", or a cause word ("leak", "too low", "missing index",
+"contention", "spike", "paused", ...). A first check inside the test proves the pattern does catch such words, so
+a broken pattern cannot pass silently.
+
+### Live check results (task 2.2)
+
+Same method as 2.1 (variable load around 100 requests/s), with the noise generator running the whole time.
+
+| Run | Alert that fired | Time to fire | Notes |
+|---|---|---|---|
+| noise only, 6 minutes | none | – | noise must never raise an alert on its own |
+| `lock_contention` (100% of accounts) | ApiHighErrorRate (latency pending) | 76 s | 83% errors, p95 5.3 s; clear 60 s after revert |
+| `fx_provider_errors` (100%) | ApiHighErrorRate | 91 s | 10% errors, p95 0.05 s; clear 30 s after revert |
+| `bad_input_batch` (8 unbalanced transfer rows) | ReconciliationMismatch | 20 s | clears when the rows leave the 5-minute window |
+| `transient_spike` (+250/s, 150 s) | none | – | the API handled about 315 requests/s easily: too weak |
+| `transient_spike` (+400/s, 120 s) | ApiHighErrorRate | 91 s | 12.6% errors; **cleared on its own** 70 s after the burst |
+| `transient_spike` (+500/s, 180 s) | ApiHighErrorRate | 76 s | 11.3% errors; cleared on its own at 141 s, while the burst was still running (the burst client caps itself at 400 requests in flight) |
+
+**What the check found:**
+
+- The first spike (+250 requests/s) did nothing visible. The variants were raised to +400–500 requests/s for
+  120–180 s. Shorter than 120 s cannot fire at all, because the alert needs its condition to hold for a minute.
+- A noise "warning" transfer between accounts 1 and 2 returned 200: both accounts are USD, so it really moved
+  $5. Harmless noise must never change data. The request now uses an amount with three decimal places, which the
+  API rejects before touching the database, and a new test sends every noise request to a real demo app and
+  requires a 4xx response.
+- `lock_contention` does not look like "writes slow, reads fine" as first planned: transfers waiting for the lock
+  hold the API's 32 request slots, so reads get rejected too. The SPEC row now says what really happens. The
+  evidence that separates it from the other "503" faults is in the database: one `idle in transaction` session
+  that many transfers wait for.
+
 ## Glossary (Phase 2)
 
 | Term | Meaning |
@@ -397,6 +507,11 @@ every unit test but did nothing visible under real traffic.
 | RED / USE | Rate-Errors-Duration (services) / Utilization-Saturation-Errors (resources) |
 | Steady state | The measurable healthy behaviour a chaos experiment starts from |
 | Decoy change | A harmless change shortly before a fault, to tempt "blame the latest change" (task 2.2) |
+| Noise | Routine change events, harmless flag toggles and harmless warnings that run alongside faults |
+| Row lock | A lock on table rows (`SELECT ... FOR UPDATE`); others who want to change those rows wait |
+| Idle in transaction | A session that opened a transaction and is doing nothing, while still holding its locks |
+| Reconciliation | A periodic check that ledger rows are valid and transfer legs balance |
+| Open-loop traffic | Requests sent at a fixed rate, whether or not earlier ones have finished |
 
 ## Check yourself
 
@@ -415,9 +530,5 @@ every unit test but did nothing visible under real traffic.
 
 ## What comes next
 
-- **Task 2.2:**
-  - a noise generator (routine change events, harmless flag toggles, harmless warnings);
-  - the uncertain own-change event (about 60% of config faults) and decoy changes (about 30% of runs);
-  - the last 4 faults: `lock_contention`, `fx_provider_errors`, `bad_input_batch` and `transient_spike`;
-  - a test that greps every agent-visible text for leak words.
+- **Task 2.2:** done (section B2).
 - **Task 2.3:** the inject–fix–recover check for all 12 faults, and `docs/FAULTS.md` with the results.
