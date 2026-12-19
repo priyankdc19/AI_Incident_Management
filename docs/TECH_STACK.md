@@ -66,6 +66,6 @@ will live in `package-lock.json` (Phase 8). Decision numbers refer to `docs/DECI
 - **Node API gateway**: extra moving part for a solo build (decision 2).
 - **Self-hosted Langfuse, Redis, Kafka, Kubernetes**: too heavy for 16 GB and not needed to demonstrate the ideas.
 - **LLM-generated evidence or labels**: evidence is recorded from real runs, labels come from the fault controller (decisions 6, 16).
-- **Grafana** (decision 19), **Locust** (the load script is a small httpx script), **Docker socket proxy** (decision 18).
+- **Grafana** (decision 19), **Locust** (the load script is a small aiohttp script, decision 32), **Docker socket proxy** (decision 18).
 - **LangChain agent executors and LangServe**: see the IMPORTANT note under Agents.
 - **Fully local reasoning model**: slower and weaker at tool calling on this hardware (decision 1).

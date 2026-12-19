@@ -3,6 +3,11 @@
 Requests are sent at a target arrival rate whatever the response time, so an overloaded API builds a
 queue and latency grows as it would in production. The request sequence depends only on the seed.
 
+The client is aiohttp: httpx used a whole CPU core at about 150-300 requests/s, so at the daily
+peak the generator itself fell behind and stalled (decision 32). If the process is paused (the
+laptop sleeps), missed arrivals are skipped and logged, not sent as one burst that looks like a
+spike.
+
 Usage:
     uv run python scripts/load.py                       # variable mode, runs until Ctrl+C
     uv run python scripts/load.py --mode steady --rate 100 --duration 300
@@ -19,7 +24,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any
 
-import httpx
+import aiohttp
 
 COMPANIES = 100
 ACCOUNTS = 10_000
@@ -46,6 +51,9 @@ DAILY_SWING = 0.4
 BURST_EVERY_SECONDS = 240.0
 BURST_SECONDS = 20.0
 BURST_MULTIPLIER = 1.25
+
+# Further behind schedule than this means the process was paused, not busy: skip, do not catch up.
+PAUSE_SECONDS = 2.0
 
 
 @dataclass(frozen=True)
@@ -128,6 +136,7 @@ class Stats:
         self.outcomes: Counter[str] = Counter()
         self.latencies: list[float] = []
         self.dropped = 0
+        self.skipped = 0
 
     def record(self, outcome: str, seconds: float) -> None:
         self.outcomes[outcome] += 1
@@ -146,20 +155,32 @@ class Stats:
         return (
             f"t={elapsed:6.0f}s target={target:6.1f}/s done={done / window:6.1f}/s "
             f"p50={pct(0.5):6.0f}ms p95={pct(0.95):6.0f}ms 5xx={server_errors} 4xx={client_errors} "
-            f"failed={failures} in_flight={in_flight} dropped={self.dropped}"
+            f"failed={failures} in_flight={in_flight} dropped={self.dropped} skipped={self.skipped}"
         )
 
 
-async def send(client: httpx.AsyncClient, request: Request, stats: Stats) -> None:
+def skip_missed(
+    next_at: float, now: float, profile: Profile, rng: random.Random
+) -> tuple[float, int]:
+    """Move the schedule past `now` without sending; return the next arrival and the skip count."""
+    skipped = 0
+    while next_at <= now:
+        next_at += rng.expovariate(max(profile.rate(next_at), 0.01))
+        skipped += 1
+    return next_at, skipped
+
+
+async def send(session: aiohttp.ClientSession, request: Request, stats: Stats) -> None:
     start = time.perf_counter()
     try:
-        response = await client.request(
+        async with session.request(
             request.method, request.path, params=request.params, json=request.body
-        )
-        outcome = str(response.status_code)
-    except httpx.TimeoutException:
+        ) as response:
+            await response.read()
+            outcome = str(response.status)
+    except TimeoutError:
         outcome = "timeout"
-    except httpx.TransportError:
+    except aiohttp.ClientError:
         outcome = "connection"
     stats.record(outcome, time.perf_counter() - start)
 
@@ -167,10 +188,11 @@ async def send(client: httpx.AsyncClient, request: Request, stats: Stats) -> Non
 async def run(args: argparse.Namespace) -> None:
     rng = random.Random(args.seed)
     profile = Profile(args, random.Random(args.seed + 1))
-    limits = httpx.Limits(max_connections=args.max_in_flight, max_keepalive_connections=200)
-    async with httpx.AsyncClient(
-        base_url=args.base_url, timeout=args.timeout, limits=limits
-    ) as client:
+    connector = aiohttp.TCPConnector(limit=args.max_in_flight)
+    timeout = aiohttp.ClientTimeout(total=args.timeout)
+    async with aiohttp.ClientSession(
+        args.base_url, connector=connector, timeout=timeout
+    ) as session:
         in_flight: set[asyncio.Task[None]] = set()
         stats, total = Stats(), Stats()
         loop = asyncio.get_running_loop()
@@ -180,12 +202,21 @@ async def run(args: argparse.Namespace) -> None:
             # Sleep until the next arrival, then send all that is due (Windows timers are coarse).
             await asyncio.sleep(max(0.0, started + next_at - loop.time()))
             now = loop.time() - started
+            if now - next_at > PAUSE_SECONDS:
+                behind = now - next_at
+                next_at, skipped = skip_missed(next_at, now, profile, rng)
+                stats.skipped += skipped
+                total.skipped += skipped
+                print(
+                    f"paused: {behind:.0f} s behind schedule, skipped {skipped} arrivals",
+                    flush=True,
+                )
             while next_at <= now:
                 if len(in_flight) >= args.max_in_flight:
                     stats.dropped += 1
                     total.dropped += 1
                 else:
-                    task = asyncio.create_task(send(client, next_request(rng), stats))
+                    task = asyncio.create_task(send(session, next_request(rng), stats))
                     in_flight.add(task)
                     task.add_done_callback(in_flight.discard)
                 next_at += rng.expovariate(max(profile.rate(next_at), 0.01))
@@ -197,7 +228,8 @@ async def run(args: argparse.Namespace) -> None:
                 total.outcomes.update(stats.outcomes)
                 total.latencies += stats.latencies
                 stats = Stats()
-                next_report += args.report_every
+                while next_report <= now:
+                    next_report += args.report_every
         await asyncio.gather(*in_flight)
         total.outcomes.update(stats.outcomes)
         total.latencies += stats.latencies

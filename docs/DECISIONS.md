@@ -178,4 +178,16 @@ Each entry: date · decision · why · alternatives considered.
     conftest) and reads keys from the `.env` file, not the process environment, so a stale exported variable
     cannot shadow them. Alternatives: a standalone script (no per-fault pass/fail or retry structure), running
     in CI (no Docker stack there, and 80 minutes per push).
+32. **2026-12-19 · The load generator uses aiohttp and skips arrivals missed during a pause.**
+    `scripts/load.py` stalled under the calibration load: its httpx client used a whole CPU core at about
+    150-300 requests/s, and the variable load peaks at about 140/s. When the API slowed briefly, requests piled
+    up in the client, each one cost the client more, and throughput fell below the arrival rate (client p50 5 s
+    while the server measured 0.06 s and shed nothing). Measured on this laptop against the demo API, aiohttp
+    drives 1,200-1,900 requests/s at about 25-30% of a core. It is a dev dependency used only by the script.
+    Separately, when the laptop sleeps, the open-loop schedule fell behind and sent every missed arrival at once
+    (63,310 after an 11-minute standby, capped to a burst of 1,000). Now, more than 2 s behind schedule means
+    "paused": missed arrivals are skipped, counted and logged. Alternatives: several httpx processes (more
+    moving parts), a lower in-flight cap (hides the stall as drops), Locust (a framework for a 250-line
+    script). The fault controller's spike client keeps httpx: it runs inside the Docker network and passed
+    every spike check.
 

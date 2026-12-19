@@ -1,8 +1,11 @@
+import asyncio
 import random
 from collections import Counter
 
 import pytest
-from load import MIX, SAME_CURRENCY_STRIDE, Profile, next_request, parse_args
+from aiohttp import web
+from aiohttp.test_utils import TestServer
+from load import MIX, SAME_CURRENCY_STRIDE, Profile, next_request, parse_args, run, skip_missed
 
 
 def _sequence(seed: int, n: int = 200) -> list[str]:
@@ -46,3 +49,34 @@ def test_variable_profile_stays_within_daily_swing_and_bursts() -> None:
     assert min(rates) == pytest.approx(60, abs=1)
     assert max(rates) <= 140 * 1.25 + 1e-9
     assert profile.bursts
+
+
+def test_skip_missed_moves_past_a_pause_without_sending() -> None:
+    profile = Profile(parse_args(["--mode", "steady", "--rate", "100"]), random.Random(0))
+    next_at, skipped = skip_missed(10.0, 670.0, profile, random.Random(1))
+    assert 670.0 < next_at < 671.0
+    assert skipped == pytest.approx(66_000, rel=0.02)
+
+
+async def _serve_and_load(argv: list[str]) -> list[str]:
+    seen: list[str] = []
+
+    async def handler(request: web.Request) -> web.Response:
+        seen.append(request.path)
+        return web.json_response({}, status=404 if "fx" in request.path else 200)
+
+    app = web.Application()
+    app.router.add_route("*", "/{tail:.*}", handler)
+    async with TestServer(app, port=0) as server:
+        await run(parse_args([*argv, "--base-url", str(server.make_url("/"))]))
+    return seen
+
+
+def test_run_sends_the_requested_rate_and_reports(capsys: pytest.CaptureFixture[str]) -> None:
+    argv = ["--mode", "steady", "--rate", "50", "--duration", "2", "--report-every", "1"]
+    seen = asyncio.run(_serve_and_load(argv))
+    assert 70 <= len(seen) <= 130
+    out = capsys.readouterr().out
+    assert "skipped=0" in out
+    assert "outcomes {" in out
+    assert "'200'" in out

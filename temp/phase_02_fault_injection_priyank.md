@@ -379,8 +379,7 @@ every unit test but did nothing visible under real traffic.
 - Lesson: a fault is only "real" once you have watched it break the system under realistic load. Calibration
   numbers (how strong a fault must be to cross an alert threshold) come from measurement, not from reasoning.
 - Side finding: `scripts/load.py` once got stuck at its own 1,000-request client cap while Prometheus showed the
-  API healthy. That is a problem in the load tool. Task 2.3 ruled out sleep as the cause, so it is still open
-  (section B3).
+  API healthy. That was the load tool itself; fixed after task 2.3 (section B4).
 
 ## B2. Task 2.2: noise, decoys and the last 4 faults
 
@@ -540,9 +539,44 @@ The full table is in `docs/FAULTS.md`.
   samples, no alert could fire. The retry passed. The screen-off timeout was set to "never" while plugged in
   for the rest of the run and restored afterwards. This matters a lot for Phase 3, whose fault campaign runs
   for about 20 hours over several nights.
-- **An open question.** On 2026-12-18 the load generator once stalled at its own request cap while the API was
-  healthy. The event log shows no standby at that time, so the cause is still unknown. Phase 3 depends on the
-  load generator, so watch for it there.
+- **An open question, since answered.** On 2026-12-18 the load generator once stalled at its own request cap
+  while the API was healthy, and the event log showed no standby then. Section B4 explains and fixes it.
+
+## B4. After 2.3: fixing the load generator
+
+### What was wrong
+
+Two separate problems, found by measuring rather than guessing:
+
+1. **The client was too slow.** `scripts/load.py` used httpx. One Python process with httpx used a whole CPU
+   core at about 150–300 requests/s, and our variable load peaks at about 140/s, so the generator ran at its own
+   limit. When the API slowed for a moment, requests piled up in the client, each one made the client slower,
+   and it fell further behind: a feedback loop. The clue was that the client saw 5–30 s per request while the
+   server measured 0.06 s and sent no "too busy" 503s, so the requests never reached the API.
+2. **Sleep caused a burst.** The generator schedules each request at a fixed time. After the laptop woke from
+   an 11-minute standby, it tried to send all 63,310 missed requests at once (1,000 went out, its cap). During a
+   recording, that would look like a traffic spike nobody injected.
+
+### The fix (decision 32)
+
+- **aiohttp instead of httpx** for the load script: 1,200–1,900 requests/s at about 25–30% of one core, so
+  there is 5–10 times headroom. The fault controller's spike client keeps httpx: it runs inside Docker's network
+  and passed every spike check.
+- **Pause handling:** more than 2 s behind schedule means the process was paused, not busy. The missed requests
+  are skipped and counted, and a line like `paused: 30 s behind schedule, skipped 3044 arrivals` is logged.
+
+### How it was verified
+
+- 12 minutes of variable load with `missing_index` injected across a traffic peak: no stall. Requests in flight
+  stayed near 32 (the API's own limit, so the extra load was shed as fast 503s, as designed), and the client's
+  latency matched the server's.
+- The load process was frozen for 30 s (the same thing standby does to it): it logged the pause, skipped 3,044
+  requests and carried on at the normal rate with 2–4 requests in flight. No burst.
+
+### Lesson
+
+When a test tool misbehaves, check the tool before the system under test. The quick way here was comparing the
+client's view (5 s) with the server's view (0.06 s): a big gap means the time is lost before the server.
 
 ## Glossary (Phase 2)
 
