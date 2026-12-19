@@ -45,7 +45,9 @@
 > tools in `docs/SPEC.md` 5.3: **metrics**, **logs**, **platform** (read-only) and **remediation** (`execute_action`
 > refuses without a valid approval token; real check arrives in Phase 6). Every read tool goes through the live/replay
 > source interface. Integration tests that discover tools and call them through an MCP client against the running
-> stack, plus the live-versus-replay equality test.
+> stack, plus the live-versus-replay equality test. Free text from the system (log messages, change
+> descriptions, config strings, DB query text) is returned only inside typed fields marked as untrusted data,
+> never merged into tool descriptions or error messages (decision 35).
 
 ### 4.2 Prompt — Third-party MCP server
 > Evaluate 2–3 actively maintained third-party MCP servers (e.g., a Prometheus or GitHub MCP server).
@@ -65,11 +67,14 @@
 - `execute_action` without a token is refused.
 - Retrieval: recall@5 on the development split reported; citations point to real documents.
 - No dev, validation or test run id exists in Qdrant.
+- A log line and a change event containing planted instruction text come back unchanged, inside their typed field.
 - Replay output equals live output for every read tool on the same captured data.
 - The remediation server has no Docker access and refuses actions outside the catalog.
 
 ## Risks
-- **Prompt injection through logs:** log text is data, not instructions. Tools return it inside typed fields and agents treat it as untrusted.
+- **Prompt injection through logs, changes, config or runbooks:** that text is data, not instructions. Tools return
+  it inside typed untrusted fields (here), prompts fence it (Phase 5), the harness flags it (Phase 6), and Phase 7
+  measures whether agents follow it (decision 35).
 - **Third-party server permissions:** run it read-only and with no secrets.
 - **Runbooks that give the answer away:** the leak review and the Phase 7 "agent without RAG" ablation expose it.
 - **Weak embeddings:** if recall@5 is low, try metadata filters and query rewriting before changing the model.
@@ -90,6 +95,7 @@
 - [ ] 4.1f Live/replay source interface; replay equals live (test passes)
 - [ ] 4.1g `get_endpoint_breakdown` and `get_dependency_health` in the metrics server
 - [ ] 4.1e PromQL allowlist with negative tests
+- [ ] 4.1h Free text returned only in typed untrusted fields; planted-instruction test passes
 - [ ] 4.2 Third-party MCP server reviewed, connected read-only, decision recorded
 - [ ] 4.3 6 symptom runbooks drafted, leak-reviewed, tool-checked, owner-read; Qdrant collection with metadata
 - [ ] 4.3b Query rewriting, filtering, iterative retrieval, citations

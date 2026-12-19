@@ -42,7 +42,9 @@
 > Implement each node as an agent with a versioned prompt in `services/incidentpilot/prompts/` and
 > structured output. Investigation agent calls MCP tools via the MCP client; diagnosis must cite evidence
 > and separate confirmed facts from hypotheses; remediation picks only from the action catalog.
-> Each agent receives only the context it needs (context engineering).
+> Each agent receives only the context it needs (context engineering). Tool results and retrieved documents
+> enter prompts only inside marked untrusted-data blocks, and every prompt says that content is evidence, never
+> instructions (decision 35).
 
 ### 5.3 Prompt — Long-term memory and API
 > After a verified resolution (and approval), store the resolution in Postgres and index a summary in Qdrant
@@ -58,6 +60,8 @@
 - Kill and restart mid-run; the workflow resumes from the checkpoint.
 - Import-check test: no agent module imports labels or fault-controller code.
 - Remediation agent cannot return an action outside the catalog.
+- The prompt builder puts tool and retrieval content inside the untrusted-data block, and text that tries to close
+  the block early is escaped.
 
 ## Risks
 - **Looping or runaway cost:** bound loops and set a token limit now; Phase 6 enforces it in the harness.
@@ -78,6 +82,7 @@
 - [ ] 5.2 Triage, investigation, knowledge, diagnosis, remediation, verification agents
 - [ ] 5.2b Versioned prompts in `services/incidentpilot/prompts/`
 - [ ] 5.2c Diagnosis cites existing evidence ids and lists ruled-out causes; remediation limited to the catalog incl. escalate / no-action
+- [ ] 5.2d Tool and retrieval content fenced as untrusted in every prompt; escaping test passes
 - [ ] 5.3 Long-term memory: verified resolutions in Postgres + Qdrant
 - [ ] 5.3b API: `/alerts`, `/incidents`, `/incidents/{id}`
 - [ ] 5.3c Tests: 3 dev bundles end to end (replay), resume after restart, no label access

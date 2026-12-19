@@ -212,4 +212,11 @@ Each entry: date · decision · why · alternatives considered.
     Alternatives: raw TSDB snapshots replayed through a Prometheus per bundle (exact, but tens of MB per
     bundle and a container per replay), raw samples with PromQL re-implemented in Python (parity risk),
     splitting after recording (retries could leak across splits).
+35. **2026-12-19 · Prompt injection is contained by design, flagged, and measured; not blocked by a detector.**
+    Agent-visible free text is untrusted: tools return it in typed fields (Phase 4), prompts fence it as
+    evidence (Phase 5), and the harness flags instruction-like text in the audit log and approval view without
+    blocking it (Phase 6). Phase 7 adds a live set with planted instruction lines from fixed templates and
+    reports the follow rate. The real defence stays structural: per-agent allowlists, only the execution step
+    may act, the action catalog, and human approval. Alternatives: a blocking classifier or LLM-based
+    detector (easy to evade, false positives would hide real evidence), or nothing (no measured claim).
 

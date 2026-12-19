@@ -134,6 +134,10 @@ The non-negotiable rules live in one place: the IMPORTANT list in `AGENTS.md`. T
 - **Security:** least-privilege DB roles (the IncidentPilot role cannot read `ground_truth`), API keys on the
   fault controller, the restart endpoint and the demo admin API, no Docker socket outside the fault controller,
   no secrets in logs or fixtures, allowlisted PromQL.
+- **Prompt injection:** text from logs, changes, config, DB activity and documents is untrusted data. Tools return it
+  in typed fields, prompts fence it, the harness flags instruction-like text (audit and approval view, never
+  blocking), and evaluation reports how often agents follow planted instructions. Containment does not depend on
+  detection: allowlists, the action catalog and human approval still bound what a misled agent can do.
 - **Resources:** whole stack about 8 GB RAM, demo stack near 5 GB, memory limit on every container.
 - **Reliability:** every external call has a timeout; faults are reversible and idempotent with an auto-revert timeout.
 - **Observability:** structured JSON logs (`service`, `level`, `message`, `incident_id` or `trace_id`) and one Langfuse trace per incident.

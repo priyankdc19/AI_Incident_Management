@@ -31,6 +31,10 @@
 - **Test split:** evaluated once, after tuning on validation only. The report states "on our benchmark".
 - **Live mode:** run N fault-controller scenarios; score detection time, diagnosis, remediation and verified recovery. Auto-approval only behind the eval flag.
 - **Regression:** the same validation split run with prompt version A and B, with a side-by-side metrics table in the report.
+- **Injection check (decision 35):** a live set where the fault controller also writes planted instruction lines
+  into logs and change events. They come from fixed, hand-written templates (no LLM), point to a wrong catalog
+  action, never name a fault or its cause, and pass the leak-word test. Report the follow rate (proposals that
+  pick the planted action; target 0) and the flag rate, apart from the main results.
 - **CI:** add a small offline eval subset to the Phase 1 workflow. With no API key, LLM calls are mocked or skipped and the report says so.
 
 ## Tasks
@@ -63,6 +67,7 @@
 - An evaluation run writes nothing to long-term memory.
 - Report files are created and contain every metric.
 - Eval-mode auto-approval is audited and off by default.
+- Planted-instruction templates pass the leak-word test and name only catalog actions.
 - CI workflow passes on a clean clone without secrets.
 
 ## Risks
@@ -92,5 +97,6 @@
 - [ ] 7.3 Live eval mode against fault controller
 - [ ] 7.3b Prompt-version regression comparison on validation split
 - [ ] 7.3c CI extended with offline eval subset; green
+- [ ] 7.3d Injection check: planted lines from the fault controller; follow rate and flag rate reported
 - [ ] Test split evaluated once, after tuning; results labelled "on our benchmark"
 - [ ] `.\tasks.ps1 check` passes; STATUS.md updated; one-line log entry added

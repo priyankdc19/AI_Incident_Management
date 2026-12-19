@@ -36,6 +36,9 @@
 > (default 15), per-call timeout (10s), retries (max 2, transient errors only), token/cost budget per
 > incident, input/output schema validation, and an append-only audit log in Postgres (who, what, args,
 > result, timestamp). Breaching a limit ends the run safely or escalates — never silently continues.
+> Injection flag: a simple pattern check on tool results marks instruction-like text (for example "ignore
+> previous", role changes, or catalog action names inside log or change text). A match is recorded in the audit
+> log and on the incident for the approval view; it never blocks or edits the data (decision 35).
 
 ### 6.2 Prompt — Approval workflow
 > Use LangGraph `interrupt` to pause before remediation. Approval is bound to incident id + action +
@@ -56,6 +59,7 @@
 - Step limit and budget limit stop the run safely.
 - The app DB role cannot UPDATE or DELETE audit rows.
 - Every executed action has exactly one audit record.
+- A tool result with planted instruction text is flagged and audited, and passed on unchanged; ordinary logs are not flagged.
 - The remediation server cannot restart a service outside the allowlist and has no Docker access.
 - `terminate_blocking_session` on a non-blocking session is refused.
 
@@ -76,6 +80,7 @@
 - [ ] 6.1b Step limit, timeouts, retries, token/cost budget
 - [ ] 6.1c Schema validation on every tool call
 - [ ] 6.1d Append-only audit log (UPDATE/DELETE revoked)
+- [ ] 6.1e Injection flag on tool results (audited, shown to the approver, never blocks)
 - [ ] 6.2 LangGraph interrupt before remediation
 - [ ] 6.2b Approval bound to incident + action + params + version, with expiry
 - [ ] 6.2c Approval endpoints; signed token; remediation server verifies it; idempotency key
