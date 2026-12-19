@@ -21,7 +21,7 @@ Build it only after Phases 1–8 meet their success criteria. If time runs short
   It never reads validation or test labels, and never reads the frozen test split. The validation split is used only through
   the Phase 7 comparison, which returns aggregate scores, not cases.
 - **Steps:** collect failed and low-confidence dev runs → group them into failure patterns (for example "confused
-  `db_connection_leak` with `db_pool_too_small` in 7 of 12 cases; never called `get_db_activity`") → for each pattern, link
+  `db_connection_leak` with `api_concurrency_limit_too_low` in 7 of 12 cases; never called `get_db_activity`") → for each pattern, link
   example traces and propose one change → run the validation comparison for each proposal → write the report → open a branch and PR.
 - **What it may change:** `services/incidentpilot/prompts/**` (as a new version file only, never editing an old one),
   `docs/runbooks/**`, MCP tool descriptions, and a small allowlist of settings (for example retrieval top-k, investigate loop

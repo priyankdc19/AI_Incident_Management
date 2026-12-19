@@ -196,7 +196,8 @@ Every admin route needs the `X-Admin-Key` header, which must equal `DEMO_ADMIN_A
 | Admin route | Catalog action | Fixes |
 |---|---|---|
 | `GET /admin/config` | (read only) | Shows pool size, concurrency, flags and worker config |
-| `PUT /admin/config/db-pool` | `set_db_pool_size` | `db_pool_too_small` |
+| `PUT /admin/config/db-pool` | `set_db_pool_size` | none (a tempting wrong fix) |
+| `PUT /admin/config/concurrency-limit` | `set_api_concurrency_limit` | `api_concurrency_limit_too_low` |
 | `PUT /admin/flags/{name}` | `set_feature_flag` | `db_connection_leak`, `bad_feature_flag`, FX faults (turn on cached rates) |
 | `POST /admin/worker-config/restore` | `restore_worker_config` | `worker_bad_config` |
 | `PUT /admin/worker/concurrency` | `set_worker_concurrency` | `worker_paused` |
@@ -235,7 +236,7 @@ These matter more than any financial term. Each one is a common real-world cause
 - **Why restarting only helps briefly:** a restart frees the connections, but the leak starts again.
 - **Why a bigger pool doesn't fix it:** it only delays the problem.
 - **The real fix:** switch the flag off, which releases the held connections.
-- **Why it's a good test case:** it looks like `db_pool_too_small` but has a different cause and fix.
+- **Why it's a good test case:** it looks like `api_concurrency_limit_too_low` (both end in "too many requests in progress" 503s) but has a different cause and fix.
 
 ### 8.3 Index
 - **What it is:** a lookup structure, like the index at the back of a book. `ix_transactions_account_created` lets Postgres find one account's latest transactions in 0.2 ms.
@@ -272,7 +273,7 @@ forever and turns them into visible errors (503).
 - **The 8 flags:** they have neutral product names, and most are harmless.
 - **The three that matter:**
   - `conn_reuse_v2`: the leaking connection path.
-  - `fx_rounding_v2`: a new rounding rule whose table forgets JPY and CHF, so those quotes fail with a 500 and a `KeyError`. That's the "bad feature flag" fault.
+  - `fx_rounding_v2`: a new rounding rule whose table forgets JPY and CHF, so any quote from or to those currencies fails with a 500 and a `KeyError` (about 70% of quotes, enough to trip the 5% error alert). That's the "bad feature flag" fault.
   - `fx_cached_rates`: serve cached exchange rates.
 - **IMPORTANT:** flag names never mention a fault. The agent must find out which flag is to blame from evidence.
 
@@ -397,7 +398,7 @@ http://127.0.0.1:3100/loki/api/v1/query_range?query={service="demo-api"}
 | Fault | Where the evidence shows |
 |---|---|
 | `api_down` | Prometheus cannot reach `demo-api` (`up == 0`) |
-| `db_pool_too_small` | `db_pool_in_use` stuck at a small `db_pool_size`; "database connection unavailable" logs |
+| `api_concurrency_limit_too_low` | `http_requests_in_flight` pinned at a low `http_requests_in_flight_limit`, latency and pool use low; "too many requests in progress" logs |
 | `db_connection_leak` | `db_pool_in_use` climbing over time at normal traffic; "idle in transaction" sessions in Postgres |
 | `missing_index` | `/api/accounts/{account_id}/transactions` slow and shed (503 with `rejected`); Postgres CPU high; pool not the cause |
 | `lock_contention` | `/api/transfers` slow or 503 with "database query canceled"; reads fine |
@@ -510,13 +511,13 @@ whose own correct fix (recreate the index) does not work. That would make the be
 | Fault | Where the cause lives in this app | Symptom |
 |---|---|---|
 | `api_down` | API container stopped | `ApiUnavailable` |
-| `db_pool_too_small` | `service_config.db_pool_size` set to 1–2 | Latency, 503s |
+| `api_concurrency_limit_too_low` | `service_config.max_in_flight_requests` set to 2–4 | Fast 503s |
 | `db_connection_leak` | Flag `conn_reuse_v2` on | Latency growing over time |
 | `missing_index` | `ix_transactions_account_created` dropped | Errors (shed 503s) and latency on one endpoint under load |
 | `lock_contention` | A session holding row locks on accounts | Transfer timeouts; reads fine |
 | `fx_provider_slow` | Stub `delay_seconds` raised | Latency on quotes |
 | `fx_provider_errors` | Stub `error_rate` raised | 502s on quotes |
-| `bad_feature_flag` | Flag `fx_rounding_v2` on | 500s on JPY/CHF quotes |
+| `bad_feature_flag` | Flag `fx_rounding_v2` on | 500s on quotes from or to JPY/CHF |
 | `worker_bad_config` | Invalid new worker config version | Failed jobs |
 | `worker_paused` | `worker_concurrency` = 0 | Backlog grows, no errors |
 | `bad_input_batch` | Invalid rows inserted in `transactions` | Reconciliation mismatches (answer: escalate) |
@@ -526,7 +527,7 @@ Five faults show up as "the API is slow". The agent can only tell them apart wit
 
 | Evidence | Points to |
 |---|---|
-| Pool usage and the configured pool size | `db_pool_too_small` |
+| Requests in progress and the in-flight limit | `api_concurrency_limit_too_low` |
 | Connections stuck "idle in transaction" | `db_connection_leak` |
 | One slow endpoint | `missing_index` |
 | Blocked sessions | `lock_contention` |
@@ -605,7 +606,7 @@ service allowed to use the Docker socket (for example to stop the API container 
 If you can answer these, you understand the app well enough for this project and for an interview:
 
 1. Why does the app have two connection pools?
-2. Why is restarting the API not a real fix for `db_pool_too_small`?
+2. Why is restarting the API not a real fix for `api_concurrency_limit_too_low`?
 3. How would you tell a connection leak apart from a pool that is simply too small?
 4. Why does a missing index only cause an alert under enough load?
 5. What happens to other endpoints when the FX provider becomes slow, and why?

@@ -98,9 +98,10 @@ class RateCache:
         return rates
 
 
-def _round(value: Decimal, to_currency: str, rounding_v2: bool) -> Decimal:
+def _round(value: Decimal, from_currency: str, to_currency: str, rounding_v2: bool) -> Decimal:
     if rounding_v2:
-        places = MINOR_UNITS_V2[to_currency]
+        # v2 rounds to the coarser of the two currencies' minor units.
+        places = min(MINOR_UNITS_V2[from_currency], MINOR_UNITS_V2[to_currency])
         return value.quantize(Decimal(1).scaleb(-places), rounding=ROUND_HALF_EVEN)
     return value.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
@@ -125,7 +126,7 @@ def quote(
         to_currency=to_currency,
         amount=amount,
         rate=rate,
-        converted=_round(amount * rate, to_currency, rounding_v2),
+        converted=_round(amount * rate, from_currency, to_currency, rounding_v2),
         source=source,
         as_of=rates.as_of,
     )

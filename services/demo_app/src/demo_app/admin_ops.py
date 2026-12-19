@@ -19,6 +19,7 @@ from demo_app.models import (
     WorkerConfigVersion,
 )
 from demo_app.runtime_config import (
+    CONCURRENCY_LIMIT_KEY,
     POOL_SIZE_KEY,
     WORKER_CONCURRENCY_KEY,
     RuntimeConfig,
@@ -77,6 +78,7 @@ def read_config(db: Database, config: RuntimeConfig) -> dict[str, Any]:
     return {
         "db_pool_size": config.db_pool_size,
         "db_pool_timeout_seconds": config.db_pool_timeout,
+        "max_in_flight_requests": config.max_in_flight_requests,
         "worker_concurrency": config.worker_concurrency,
         "feature_flags": config.flags(),
         "worker_config": {
@@ -91,6 +93,15 @@ def set_db_pool_size(db: Database, config: RuntimeConfig, pool_size: int, actor:
     with db.control_engine.begin() as conn:
         _set_service_value(conn, POOL_SIZE_KEY, str(pool_size))
         _record_change(conn, "config_change", f"config update: db_pool_size={pool_size}", actor)
+    config.refresh()
+
+
+def set_api_concurrency_limit(db: Database, config: RuntimeConfig, limit: int, actor: str) -> None:
+    with db.control_engine.begin() as conn:
+        _set_service_value(conn, CONCURRENCY_LIMIT_KEY, str(limit))
+        _record_change(
+            conn, "config_change", f"config update: max_in_flight_requests={limit}", actor
+        )
     config.refresh()
 
 

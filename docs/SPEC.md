@@ -83,7 +83,7 @@ The non-negotiable rules live in one place: the IMPORTANT list in `AGENTS.md`. T
 | # | Fault | Main symptom | Correct proposal | Tempting wrong proposal | Group |
 |---|---|---|---|---|---|
 | 1 | `api_down` | ApiUnavailable | `restart_service(api)` | none | easy |
-| 2 | `db_pool_too_small` | ApiHighLatency, timeouts | `set_db_pool_size(n)` | `restart_service(api)` | latency |
+| 2 | `api_concurrency_limit_too_low` | ApiHighErrorRate (fast 503s, low latency) | `set_api_concurrency_limit(n)` | `set_db_pool_size`, `restart_service(api)` | errors |
 | 3 | `db_connection_leak` | ApiHighLatency, worsening | `set_feature_flag(<leaking flag>, false)` | `set_db_pool_size` | latency |
 | 4 | `missing_index` | ApiHighLatency on one endpoint | `recreate_index(name)` | `set_db_pool_size` | latency |
 | 5 | `lock_contention` | write timeouts, reads fine | `terminate_blocking_session(pid)` | `restart_service(api)` | latency (held out) |

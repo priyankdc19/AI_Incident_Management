@@ -48,7 +48,8 @@ different ways with overlapping symptoms.
 - **FX stub:** returns rates; has a control endpoint (key from env) to add delay or an error rate. Only the fault controller uses that endpoint.
 - **Quote endpoint (built in 1.2):** live rates from the stub (502 on provider error, 504 on timeout) and an in-memory
   cache of the last good rates; `fx_cached_rates` serves from that cache (503 if it is empty). `fx_rounding_v2` uses a
-  minor-units table that lacks JPY and CHF, so those quotes fail with a 500 and a `KeyError` in the logs.
+  minor-units table that lacks JPY and CHF, so quotes from or to them fail with a 500 and a `KeyError` in the logs
+  (widened in 2.1 so the fault trips the error alert).
 - **Worker (built in 1.2):** 8 slots, of which the first `worker_concurrency` take jobs, so concurrency changes at
   runtime. Every job validates the current worker config; a version under which a job succeeds is marked known good.
   Settlement computes ratios over `lookback_quarters`; reconciliation checks rows since the last watermark (invalid

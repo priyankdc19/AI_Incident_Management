@@ -33,6 +33,11 @@ HTTP_REQUESTS = Counter(
 HTTP_IN_FLIGHT = Gauge(
     "http_requests_in_flight", "API requests being served", registry=API_REGISTRY
 )
+HTTP_IN_FLIGHT_LIMIT = Gauge(
+    "http_requests_in_flight_limit",
+    "Requests in progress allowed before new ones get 503",
+    registry=API_REGISTRY,
+)
 DB_POOL_IN_USE = Gauge(
     "db_pool_in_use", "Request-pool connections checked out", registry=API_REGISTRY
 )

@@ -1,7 +1,7 @@
 # STATUS — IncidentPilot AI
 
 **Current phase:** Phase 2 — Fault injection controller
-**Next task:** Phase 2 — Fault injection controller, task 2.1 (`docs/prompts/PHASE_02_FAULT_INJECTION.md`).
+**Next task:** Phase 2 — Fault injection controller, task 2.2 (`docs/prompts/PHASE_02_FAULT_INJECTION.md`).
 **Blockers:** none.
 
 Detailed per-task checklists and success criteria live at the bottom of each `docs/prompts/PHASE_*.md` file.
@@ -22,7 +22,7 @@ Estimates for Phases 2–9 were revised on 2026-12-18 (see log); the phase files
 ## Phase checklist
 - [x] **Phase 0 — Foundation** (estimated 1–2 days, took about 1 day) · `PHASE_00_FOUNDATION.md` — 10 of 10 tasks done — success criteria met
 - [x] **Phase 1 — Demo financial app** (estimated 4–5 days, took about 6 hours) · `PHASE_01_DEMO_APP.md` — tasks 1.1–1.4 done — success criteria met
-- [ ] **Phase 2 — Fault injection controller** (1 day) · `PHASE_02_FAULT_INJECTION.md`
+- [ ] **Phase 2 — Fault injection controller** (1 day) · `PHASE_02_FAULT_INJECTION.md` — task 2.1 done
 - [ ] **Phase 3 — Fault campaign + datasets** (1 day + about 20 h of machine time over 2–3 nights) · `PHASE_03_DATASETS.md`
 - [ ] **Phase 4 — MCP servers + Agentic RAG** (1 day) · `PHASE_04_MCP_RAG.md`
 - [ ] **Phase 5 — LangGraph agents + memory** (1–2 days; prompt tuning) · `PHASE_05_AGENTS_MEMORY.md`
@@ -48,3 +48,4 @@ Estimates for Phases 2–9 were revised on 2026-12-18 (see log); the phase files
 - 2026-12-18 — 1.4 done: 6 symptom-based Prometheus alerts, Alertmanager webhook from `ALERT_WEBHOOK_URL`, open-loop `scripts/load.py` (steady / variable / spike, seeded). Verified: `ApiUnavailable` fires about 11 s after the API stops and resolves on restart; 30 min of variable load fires nothing (p95 58 ms, 0 errors); stack about 1 GB. **Issue found in the index test:** at 100 requests/s, dropping the transactions index locked the API up (requests queued 240 s for worker threads, Postgres at 520% CPU starved the Docker VM), so `ApiUnavailable` fired instead of latency/error alerts and recreating the index did not recover it without a restart. That would have given Phase 2 a fault whose symptom was an outage and whose own fix did not work. **Changes:** the API now sheds load past 32 requests in progress (503 at once; health, metrics and admin never shed) and Postgres is limited to 2 CPUs (decision 27). Re-run: transactions p95 16 ms → about 1.4 s, about 45% of requests shed, `ApiHighErrorRate` fires within 80 s, the API stays reachable, and recreating the index recovers it within 30 s.
 - 2026-12-18 — CI green on GitHub for the 1.4 push (run 50296468659). Phase 1 complete.
 - 2026-12-18 — Estimates revised: Phases 0–1 took about 1 day and 6 hours against 1–2 and 4–5 days, because the original estimates assumed a solo developer writing and learning everything. Coding phases cut to about 1 day each; machine time (Phase 3 fault runs, about 20 h) and result-driven tuning (Phases 5 and 7) are kept with a margin. Total about 8–10 working days plus 2–3 nights of runs, down from about 30 days.
+- 2026-12-19 — 2.1 done: fault controller service (inject / revert / active with its own key, seeded variants, idempotent revert, 15 min auto-revert, startup cleanup), `/ops/restart` with its own key and allowlist, runs in the `ground_truth` schema (IncidentPilot role denied, checked live), 8 faults (decision 28). Live check at 100 requests/s variable load: all 8 fire their expected alert in 45–121 s and clear within 100 s of revert. **Issues found:** `db_pool_too_small` never fired (requests hold a connection 3–5 ms, so even one connection serves the peak) and was replaced by `api_concurrency_limit_too_low` (the in-flight limit is now a runtime setting with an admin action); `bad_feature_flag` gave about 4% errors, under the 5% alert, and now fails any quote from or to CHF/JPY (decision 29). `scripts/load.py` stalled once at its 1,000-request client cap while the API stayed healthy; to look at in 2.3.

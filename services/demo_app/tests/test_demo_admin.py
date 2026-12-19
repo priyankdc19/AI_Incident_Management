@@ -34,6 +34,7 @@ def _change_count(engine: Engine) -> int:
 ADMIN_CALLS = [
     ("GET", "/admin/config", None),
     ("PUT", "/admin/config/db-pool", {"pool_size": 3}),
+    ("PUT", "/admin/config/concurrency-limit", {"limit": 8}),
     ("PUT", "/admin/flags/fx_cached_rates", {"enabled": True}),
     ("POST", "/admin/worker-config/restore", None),
     ("PUT", "/admin/worker/concurrency", {"concurrency": 1}),
@@ -75,6 +76,29 @@ def test_pool_size_applies_now_and_survives_restart(
     assert _change_count(engine) == before + 1
     with TestClient(create_app(settings)) as restarted:
         assert _db(restarted).pool_size == 3
+
+
+def test_concurrency_limit_applies_now_and_is_recorded(
+    client: TestClient, admin_headers: dict[str, str], engine: Engine
+) -> None:
+    before = _change_count(engine)
+    response = client.put(
+        "/admin/config/concurrency-limit", json={"limit": 8}, headers=admin_headers
+    )
+    assert response.json()["max_in_flight_requests"] == 8
+    assert client.app.state.config.max_in_flight_requests == 8  # type: ignore[attr-defined]
+    assert _change_count(engine) == before + 1
+    assert "http_requests_in_flight_limit 8.0" in client.get("/metrics").text
+
+
+@pytest.mark.parametrize("limit", [0, 129])
+def test_concurrency_limit_rejects_out_of_range(
+    client: TestClient, admin_headers: dict[str, str], limit: int
+) -> None:
+    response = client.put(
+        "/admin/config/concurrency-limit", json={"limit": limit}, headers=admin_headers
+    )
+    assert response.status_code == 422
 
 
 @pytest.mark.parametrize("pool_size", [0, 51])

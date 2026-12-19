@@ -102,11 +102,25 @@ def test_pool_timeout_is_logged(
     assert any(message.startswith("database connection unavailable") for message in messages)
 
 
+def test_lowered_in_flight_limit_sheds_at_the_new_limit(
+    client: TestClient, admin_headers: dict[str, str]
+) -> None:
+    client.put("/admin/config/concurrency-limit", json={"limit": 2}, headers=admin_headers)
+    state = client.app.state  # type: ignore[attr-defined]
+    state.in_flight = 1
+    try:
+        assert client.get("/api/companies").status_code == 200
+        state.in_flight = 2
+        assert client.get("/api/companies").status_code == 503
+    finally:
+        state.in_flight = 0
+
+
 def test_requests_over_the_in_flight_limit_are_shed(
     client: TestClient, admin_headers: dict[str, str], app_log: io.StringIO
 ) -> None:
     state = client.app.state  # type: ignore[attr-defined]
-    state.in_flight = state.settings.max_in_flight_requests
+    state.in_flight = state.config.max_in_flight_requests
     try:
         shed = client.get("/api/accounts/1/transactions")
         health = client.get("/health")

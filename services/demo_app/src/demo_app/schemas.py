@@ -95,6 +95,10 @@ class PoolSizeIn(BaseModel):
     pool_size: int = Field(ge=1, le=50)
 
 
+class ConcurrencyLimitIn(BaseModel):
+    limit: int = Field(ge=1, le=128)
+
+
 class FlagIn(BaseModel):
     enabled: bool
 

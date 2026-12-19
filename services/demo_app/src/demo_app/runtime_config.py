@@ -19,6 +19,7 @@ logger = logging.getLogger(__name__)
 POOL_SIZE_KEY = "db_pool_size"
 POOL_TIMEOUT_KEY = "db_pool_timeout"
 WORKER_CONCURRENCY_KEY = "worker_concurrency"
+CONCURRENCY_LIMIT_KEY = "max_in_flight_requests"
 CONNECTION_REUSE_FLAG = "conn_reuse_v2"
 FX_CACHED_RATES_FLAG = "fx_cached_rates"
 FX_ROUNDING_V2_FLAG = "fx_rounding_v2"
@@ -58,6 +59,11 @@ class RuntimeConfig:
     def db_pool_timeout(self) -> float:
         value = self._value(POOL_TIMEOUT_KEY)
         return float(value) if value is not None else self._settings.db_pool_timeout
+
+    @property
+    def max_in_flight_requests(self) -> int:
+        value = self._value(CONCURRENCY_LIMIT_KEY)
+        return int(value) if value is not None else self._settings.max_in_flight_requests
 
     @property
     def worker_concurrency(self) -> int:

@@ -22,7 +22,7 @@ All failures are injected into a local sandbox. Nothing touches real infrastruct
 ## Quick start
 Needs Docker Desktop, uv, Ollama, and an OpenRouter key. On macOS or Linux, run `tasks.ps1` with PowerShell 7 (`pwsh`).
 ```powershell
-copy .env.example .env      # then fill in OPENROUTER_API_KEY and POSTGRES_PASSWORD
+copy .env.example .env      # then fill in OPENROUTER_API_KEY and replace every change-me value
 uv sync
 .\tasks.ps1 up              # builds and starts the stack; first start seeds about 2 million transactions
 uv run --env-file .env python scripts/check_health.py
@@ -32,6 +32,8 @@ uv run --env-file .env python scripts/check_health.py
 Once up: demo API http://127.0.0.1:8001/docs · Prometheus http://127.0.0.1:9090 · Alertmanager http://127.0.0.1:9093 ·
 Loki http://127.0.0.1:3100. Traffic: `uv run python scripts/load.py` (modes `steady`, `variable`, `spike`; see `--help`).
 To run the demo app outside Docker instead: `uv run python -m demo_app setup | serve | worker | fx-stub`.
+Fault controller (local only, `X-API-Key`): http://127.0.0.1:8002/docs, for example
+`POST /faults/worker_paused/inject`, `GET /faults/active`, `POST /faults/{run_id}/revert`.
 
 ## Docs
 - [Spec](docs/SPEC.md) · [Architecture](docs/ARCHITECTURE.md) · [Tech stack](docs/TECH_STACK.md) · [Decisions](docs/DECISIONS.md)

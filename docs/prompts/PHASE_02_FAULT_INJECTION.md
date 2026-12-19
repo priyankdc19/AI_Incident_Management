@@ -27,7 +27,7 @@ experiment, add realistic noise, and keep the true cause hidden from IncidentPil
   The IncidentPilot role gets `permission denied`, enforced with Postgres grants, not application code.
 - **How faults are injected** (all through narrow channels):
   - Docker: `api_down` (stop the API container). Only this container mounts the Docker socket.
-  - Demo admin API: `db_pool_too_small`, `db_connection_leak` (flag), `bad_feature_flag`, `worker_bad_config`, `worker_paused`.
+  - Demo runtime config: `api_concurrency_limit_too_low`, `db_connection_leak` (flag), `bad_feature_flag`, `worker_bad_config`, `worker_paused`.
   - SQL as the controller role: `missing_index` (drop), `lock_contention` (hold a transaction on rows `POST /api/transfers`
     needs, with a neutral `application_name` such as `reporting-batch`), `bad_input_batch` (insert invalid rows).
   - FX stub control endpoint: `fx_provider_slow`, `fx_provider_errors`.
@@ -54,7 +54,7 @@ experiment, add realistic noise, and keep the true cause hidden from IncidentPil
 > Read AGENTS.md, docs/MASTER_PROMPT.md, STATUS.md and this file. In `services/fault_controller` build the
 > FastAPI service with the endpoints above, the run record in the `ground_truth` schema (IncidentPilot role
 > denied by grants), variants from a seed, idempotency and auto-revert. Implement `api_down`,
-> `db_pool_too_small`, `db_connection_leak`, `missing_index`, `fx_provider_slow`, `bad_feature_flag`,
+> `api_concurrency_limit_too_low` (replaced `db_pool_too_small`, decision 29), `db_connection_leak`, `missing_index`, `fx_provider_slow`, `bad_feature_flag`,
 > `worker_bad_config`, `worker_paused`. Add the `/ops/restart` router with its own key and allowlist.
 
 ### 2.2 Prompt — Noise and the remaining 4 faults
@@ -89,13 +89,13 @@ experiment, add realistic noise, and keep the true cause hidden from IncidentPil
 - Revert returns the app to healthy; ground truth is unreadable by IncidentPilot's DB user; tests pass.
 
 ## Checklist
-- [ ] Read AGENTS.md, MASTER_PROMPT.md, STATUS.md; confirm Phase 1 is closed
+- [x] Read AGENTS.md, MASTER_PROMPT.md, STATUS.md; confirm Phase 1 is closed
 - [ ] Owner background reading done (SRE chapters, RED/USE, chaos catalogs, postmortems)
-- [ ] 2.1 Controller API (inject / revert / active) protected by API key; variants from a seed
-- [ ] 2.1b Runs stored in `ground_truth` schema; IncidentPilot DB role denied
-- [ ] 2.1c First 8 faults implemented
-- [ ] 2.1d `/ops/restart` with own key (`SANDBOX_OPS_API_KEY` in `.env.example`) and allowlist
-- [ ] 2.1e Idempotent revert; auto-revert timeout and startup cleanup
+- [x] 2.1 Controller API (inject / revert / active) protected by API key; variants from a seed
+- [x] 2.1b Runs stored in `ground_truth` schema; IncidentPilot DB role denied
+- [x] 2.1c First 8 faults implemented
+- [x] 2.1d `/ops/restart` with own key (`SANDBOX_OPS_API_KEY` in `.env.example`) and allowlist
+- [x] 2.1e Idempotent revert; auto-revert timeout and startup cleanup
 - [ ] 2.2 Noise generator, uncertain own-change event, decoys
 - [ ] 2.2b Remaining 4 faults implemented
 - [ ] 2.2c Leak-word test passes

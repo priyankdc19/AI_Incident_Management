@@ -23,6 +23,7 @@ from demo_app.metrics import (
     DB_POOL_IN_USE,
     DB_POOL_SIZE,
     HTTP_IN_FLIGHT,
+    HTTP_IN_FLIGHT_LIMIT,
     HTTP_REQUEST_DURATION,
     HTTP_REQUESTS,
 )
@@ -134,6 +135,7 @@ def create_app(
         app.state.fx_client, app.state.rate_cache = fx_client, RateCache()
         app.state.in_flight = 0
         HTTP_IN_FLIGHT.set_function(lambda: app.state.in_flight)
+        HTTP_IN_FLIGHT_LIMIT.set_function(lambda: config.max_in_flight_requests)
         DB_POOL_IN_USE.set_function(db.checked_out)
         DB_POOL_SIZE.set_function(lambda: db.pool_size)
         yield

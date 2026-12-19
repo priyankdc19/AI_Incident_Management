@@ -103,3 +103,42 @@ Each entry: date · decision · why · alternatives considered.
     index through the admin API recovering it within 30 s with no restart. Alternatives: a lower load rate for this
     fault (fragile, near the collapse point), several uvicorn workers (per-process metrics), or treating "restart
     the API" as part of the fix (it hides the real cause and makes the fault non-recoverable by its own fix).
+28. **2026-12-18 · Fault controller channels, privileges and run rules.**
+    (1) Docker: the controller calls the Docker Engine API over the mounted socket with `httpx` (no Docker SDK) and
+    finds containers by their Compose labels. It runs as a non-root user in group 0, which owns the socket on Docker
+    Desktop; its port is published on `127.0.0.1` only. (2) Config faults are written straight into the demo app's
+    runtime config tables (`service_config`, `feature_flags`, `worker_config_versions`), not through the admin API,
+    because the admin API records a precise change event on every call ("config update: db_pool_size=2"), which would
+    name the cause and leave no room for task 2.2's "own change event about 60% of the time, worded neutrally". The
+    app applies direct changes within 5 s. Reverts write no change event. (3) Demo database faults use the Postgres
+    admin account: dropping an index needs the table owner, and the controller already holds the Docker socket,
+    which is root-equivalent, so a narrower database role would not reduce what it can do. Its sessions are not
+    pooled and are named `platform-ops`, so none lingers in `pg_stat_activity`. (4) Ground truth lives in schema
+    `ground_truth` of the `incidentpilot` database, owned by role `fault_controller`; `eval_runner` gets `SELECT`;
+    `incidentpilot_app` gets `CONNECT` only and is denied on the schema (tested, and checked on the live database).
+    A one-shot `fault-setup` container creates the roles. Role DDL is composed client-side with `psycopg.sql` and
+    run on the driver connection, so a failing statement never puts a password into an error message. (5) One
+    fault is active at a time (partial unique index). Injecting the active fault again returns its run; a
+    different fault gets 409. Reverting a finished run returns it unchanged. A run is recorded before the fault is
+    applied, so a crash leaves an active run that startup cleanup reverts. (6) Variant parameters cover only the
+    fault's strength or form (concurrency limit, FX delay 2–9 s, which worker config field breaks); start delay and
+    traffic level belong to the Phase 3 campaign runner, which calls inject and drives the load. (7) Revert restores
+    both the fault's target and the setting its correct fix changes (for example `fx_cached_rates`), so the next run
+    starts from the same baseline. Alternatives: the admin API for config faults (always leaks the cause), the
+    Docker SDK (a new dependency for three calls), a separate Postgres role with ownership of demo tables (no real
+    privilege reduction next to the socket).
+29. **2026-12-19 · `db_pool_too_small` replaced by `api_concurrency_limit_too_low`; `bad_feature_flag` widened.**
+    The 2.1 live check (100 requests/s, variable load, peak about 140/s) found two faults that raised no alert.
+    (1) `db_pool_too_small`: requests hold a connection for only 3–5 ms, so a pool of one connection served the
+    peak with 0 errors and p95 0.07 s, including after a trial change that held the connection for the whole
+    request (that change was undone because it did not help). No pool size gives this app a symptom. The replacement makes the API's in-flight limit (decision 27) a runtime setting,
+    `service_config.max_in_flight_requests` (default 32), with an admin action `set_api_concurrency_limit` and a
+    gauge `http_requests_in_flight_limit`. The fault sets it to 2–4 (from the seed), so the API returns fast
+    503s at normal traffic. It keeps the pairing the pool fault was for: `db_connection_leak` and
+    `missing_index` also end in "too many requests in progress" rejections, so the agent must notice that here
+    latency and pool use stay low while requests in progress sit at a low ceiling. (2) `bad_feature_flag`: only
+    quotes into CHF or JPY failed, about 4% of requests, under the 5% error alert. The v2 rounding now looks up
+    both currencies, so any quote from or to CHF or JPY fails (measured peak 6.9–7.6%, alert after 106 s).
+    Alternatives: a lower error-alert threshold (more false alarms for every fault), more traffic while the pool
+    fault is active (the traffic change becomes a clue), or heavier database work per request (changes the
+    baseline every other fault was calibrated on).

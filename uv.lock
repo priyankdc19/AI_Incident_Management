@@ -192,6 +192,28 @@ wheels = [
 name = "fault-controller"
 version = "0.1.0"
 source = { editable = "services/fault_controller" }
+dependencies = [
+    { name = "demo-app" },
+    { name = "fastapi" },
+    { name = "httpx" },
+    { name = "psycopg", extra = ["binary"] },
+    { name = "pydantic" },
+    { name = "pydantic-settings" },
+    { name = "sqlalchemy" },
+    { name = "uvicorn" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "demo-app", editable = "services/demo_app" },
+    { name = "fastapi", specifier = ">=0.168.3" },
+    { name = "httpx", specifier = ">=0.29.0" },
+    { name = "psycopg", extras = ["binary"], specifier = ">=3.3.10" },
+    { name = "pydantic", specifier = ">=2.14.4" },
+    { name = "pydantic-settings", specifier = ">=2.16.4" },
+    { name = "sqlalchemy", specifier = ">=2.1.10" },
+    { name = "uvicorn", specifier = ">=0.58.0" },
+]
 
 [[package]]
 name = "h11"

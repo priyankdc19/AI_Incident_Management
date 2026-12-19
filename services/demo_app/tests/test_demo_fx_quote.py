@@ -51,8 +51,10 @@ def fx_client(settings: Settings, engine: Engine, provider: FakeProvider) -> Ite
         yield client
 
 
-def _quote(client: TestClient, to: str = "EUR", amount: str = "100.00") -> httpx2.Response:
-    return client.get("/api/fx/quote", params={"from": "USD", "to": to, "amount": amount})
+def _quote(
+    client: TestClient, to: str = "EUR", amount: str = "100.00", source: str = "USD"
+) -> httpx2.Response:
+    return client.get("/api/fx/quote", params={"from": source, "to": to, "amount": amount})
 
 
 def _set_flag(client: TestClient, headers: dict[str, str], name: str) -> None:
@@ -118,6 +120,7 @@ def test_rounding_v2_fails_for_some_currencies(
     assert _quote(fx_client, to="GBP").status_code == 200
     assert _quote(fx_client, to="JPY").status_code == 500
     assert _quote(fx_client, to="CHF").status_code == 500
+    assert _quote(fx_client, source="JPY", to="EUR").status_code == 500
 
 
 def test_unhandled_error_is_logged_with_its_type(

@@ -48,6 +48,9 @@ python_version = "3.12"
 plugins = ["pydantic.mypy"]
 strict = true
 ignore_missing_imports = true
+# Each service has its own tests/conftest.py; name modules by path so they do not clash.
+explicit_package_bases = true
+mypy_path = "services/demo_app/src:services/fault_controller/src:services/incidentpilot/src:services/mcp_servers/src:scripts"
 
 [tool.pytest.ini_options]
 testpaths = ["services", "scripts"]

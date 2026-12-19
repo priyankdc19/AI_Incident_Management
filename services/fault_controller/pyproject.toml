@@ -3,7 +3,16 @@ name = "fault-controller"
 version = "0.1.0"
 description = "Fault injection controller — breaks System A on purpose and holds hidden ground truth"
 requires-python = ">=3.12,<3.13"
-dependencies = []
+dependencies = [
+    "demo-app",
+    "fastapi>=0.168.3",
+    "httpx>=0.29.0",
+    "psycopg[binary]>=3.3.10",
+    "pydantic>=2.14.4",
+    "pydantic-settings>=2.16.4",
+    "sqlalchemy>=2.1.10",
+    "uvicorn>=0.58.0",
+]
 
 [build-system]
 requires = ["hatchling"]
@@ -11,3 +20,6 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/fault_controller"]
+
+[tool.uv.sources]
+demo-app = { workspace = true }

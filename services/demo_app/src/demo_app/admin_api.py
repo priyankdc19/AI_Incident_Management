@@ -4,7 +4,14 @@ from fastapi import APIRouter, Depends, HTTPException, status
 
 from demo_app import admin_ops
 from demo_app.deps import ActorDep, ConfigDep, DatabaseDep, require_admin_key
-from demo_app.schemas import ChangedOut, ConcurrencyIn, ConfigOut, FlagIn, PoolSizeIn
+from demo_app.schemas import (
+    ChangedOut,
+    ConcurrencyIn,
+    ConcurrencyLimitIn,
+    ConfigOut,
+    FlagIn,
+    PoolSizeIn,
+)
 
 router = APIRouter(prefix="/admin", dependencies=[Depends(require_admin_key)])
 
@@ -19,6 +26,14 @@ def set_db_pool_size(
     body: PoolSizeIn, db: DatabaseDep, config: ConfigDep, actor: ActorDep
 ) -> ConfigOut:
     admin_ops.set_db_pool_size(db, config, body.pool_size, actor)
+    return admin_ops.read_config(db, config)
+
+
+@router.put("/config/concurrency-limit")
+def set_api_concurrency_limit(
+    body: ConcurrencyLimitIn, db: DatabaseDep, config: ConfigDep, actor: ActorDep
+) -> ConfigOut:
+    admin_ops.set_api_concurrency_limit(db, config, body.limit, actor)
     return admin_ops.read_config(db, config)
 
 

@@ -20,13 +20,13 @@ _request_counter = itertools.count(1)
 
 
 async def admit(request: Request) -> AsyncIterator[None]:
-    """Shed load: past `max_in_flight_requests`, answer 503 at once instead of queueing.
+    """Shed load: past the runtime in-flight limit, answer 503 at once instead of queueing.
 
     Runs on the event loop, before the endpoint waits for a worker thread, so an overloaded API
     degrades into latency and errors rather than piling up requests whose clients have gone.
     """
     state = request.app.state
-    if state.in_flight >= state.settings.max_in_flight_requests:
+    if state.in_flight >= state.config.max_in_flight_requests:
         request.state.shed = True
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "service temporarily unavailable")
     state.in_flight += 1
