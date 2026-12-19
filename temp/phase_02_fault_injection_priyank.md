@@ -1,7 +1,8 @@
 # Phase 2 reading: fault injection and the controller
 
-Written 2026-12-18 at the start of Phase 2 and updated after each task. Current state: **task 2.1 done**
-(controller service and the first 8 faults).
+Written 2026-12-18 at the start of Phase 2 and updated after each task. Current state: **Phase 2 complete**
+(tasks 2.1–2.3: the controller and the first 8 faults, noise and the last 4 faults, and the inject–fix–recover
+check that proves all 12).
 
 The file has two halves:
 
@@ -249,8 +250,9 @@ truth.
 | `worker_bad_config` | new worker config version with one invalid field | `broken_field` (4 choices) | JobFailureRate | `restore_worker_config` | `restart_service(worker)` |
 | `worker_paused` | `service_config.worker_concurrency` = 0 | none | JobBacklogGrowing | `set_worker_concurrency(2)` | `restart_service(worker)` |
 
-The "expected alert" and "tempting wrong fix" columns are **hypotheses** until task 2.3's inject–fix–recover
-check proves them. The live check at the end of this section shows which alerts actually fired.
+The "expected alert" and "tempting wrong fix" columns were **hypotheses** when this table was written. Task
+2.3's inject–fix–recover check has since proven them for all 12 faults (section B3). The live check at the end
+of this section shows which alerts fired in task 2.1.
 
 ### Ground truth and the database roles
 
@@ -377,7 +379,8 @@ every unit test but did nothing visible under real traffic.
 - Lesson: a fault is only "real" once you have watched it break the system under realistic load. Calibration
   numbers (how strong a fault must be to cross an alert threshold) come from measurement, not from reasoning.
 - Side finding: `scripts/load.py` once got stuck at its own 1,000-request client cap while Prometheus showed the
-  API healthy. That is a problem in the load tool, to look at in task 2.3.
+  API healthy. That is a problem in the load tool. Task 2.3 ruled out sleep as the cause, so it is still open
+  (section B3).
 
 ## B2. Task 2.2: noise, decoys and the last 4 faults
 
@@ -489,6 +492,58 @@ Same method as 2.1 (variable load around 100 requests/s), with the noise generat
   evidence that separates it from the other "503" faults is in the database: one `idle in transaction` session
   that many transfers wait for.
 
+## B3. Task 2.3: proving every label by experiment
+
+### Why this check matters most
+
+Every evaluation score later in the project compares IncidentPilot's answer with the run's expected answer.
+If an expected answer is wrong, the score is wrong, and no amount of agent tuning can fix it. So each label is
+proven on the real system: the "correct" fix must really fix it, and the "tempting wrong" fix must really not.
+A label nobody has tested is an opinion.
+
+### How the check works
+
+`.\tasks.ps1 fault-check` (about 80 minutes; keep the laptop plugged in with the screen on). For each fault:
+
+1. Inject it under the same variable load the faults were calibrated with, and wait for the expected alert.
+2. Apply the run's **expected proposal**, taken from the controller's own run record, through the same demo
+   admin API and restart endpoint IncidentPilot will call. Every alert must clear.
+3. Inject again, apply the **tempting wrong fix** from the SPEC catalog, wait a minute, and require the symptom
+   to still be firing.
+4. The two "don't act" faults: the spike must clear on its own, and the same with an action taken (the action
+   changes nothing); for bad input, waiting clears the alert but the bad rows stay, and an action leaves them too.
+
+It is a pytest suite marked `live`, so the normal `.\tasks.ps1 check` and CI skip it (there is no Docker stack
+in CI). It writes `docs/fault_check_results.md` itself; `docs/FAULTS.md` copies that table, so no result is
+typed by hand (the same rule as "LLMs never write evaluation evidence").
+
+### Results
+
+All 12 faults pass (81 minutes):
+
+- Expected alerts fire in 40–105 s.
+- The correct fix clears them in 10–100 s; bad input takes 295 s, because its alert looks back 5 minutes.
+- Every tempting wrong fix leaves the symptom firing: a bigger pool does not help a leak, a missing index, a
+  low concurrency limit or a slow provider; restarting the API does not release a database lock, turn off a
+  flag stored in the database, or fix an external provider; restarting the worker does not repair its config
+  or its concurrency setting.
+- The spike cleared on its own 25 s after firing, and 90 s with an action: the action did not help.
+- After a worker restart, 3 of 3 bad ledger rows were still there: no catalog action repairs data.
+
+The full table is in `docs/FAULTS.md`.
+
+### What the check found
+
+- **The laptop going to sleep.** `bad_feature_flag` failed its first attempt: the Windows event log shows the
+  laptop entered Modern Standby (a phone-like low-power mode that starts when the screen turns off) and, after
+  about 30 minutes, paused everything for 11 minutes: Docker, Prometheus and the load generator. With no
+  samples, no alert could fire. The retry passed. The screen-off timeout was set to "never" while plugged in
+  for the rest of the run and restored afterwards. This matters a lot for Phase 3, whose fault campaign runs
+  for about 20 hours over several nights.
+- **An open question.** On 2026-12-18 the load generator once stalled at its own request cap while the API was
+  healthy. The event log shows no standby at that time, so the cause is still unknown. Phase 3 depends on the
+  load generator, so watch for it there.
+
 ## Glossary (Phase 2)
 
 | Term | Meaning |
@@ -527,8 +582,18 @@ Same method as 2.1 (variable load around 100 requests/s), with the noise generat
 8. Why does reverting `fx_provider_slow` also turn `fx_cached_rates` off?
 9. Why does only the fault controller get the Docker socket, and how does remediation restart the API without it?
 10. In a postmortem you read, what misled the responders? Which Phase 2 feature imitates that trap?
+11. A decoy "config update: cache settings" appears 3 minutes before `ApiHighErrorRate`. What evidence would
+    tell you whether it is the cause?
+12. Five faults end in fast 503s with "too many requests in progress". Name the one piece of evidence that
+    identifies each.
+13. Why is the right answer to `bad_input_batch` "escalate to a person" and not any automated action?
+14. Why does the inject–fix–recover check apply the controller's own expected proposal, instead of a fix
+    written into the test?
+15. The check marks a wrong fix as "symptom stays" only after a one-minute grace period. Why wait at all?
 
 ## What comes next
 
 - **Task 2.2:** done (section B2).
-- **Task 2.3:** the inject–fix–recover check for all 12 faults, and `docs/FAULTS.md` with the results.
+- **Task 2.3:** done (section B3). Phase 2 is complete.
+- **Phase 3:** a fault campaign that records many real runs as replay bundles and splits them into history,
+  dev, validation and test datasets. It runs for about 20 hours, so keep the machine awake (see B3).

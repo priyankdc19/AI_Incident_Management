@@ -55,4 +55,5 @@ mypy_path = "services/demo_app/src:services/fault_controller/src:services/incide
 [tool.pytest.ini_options]
 testpaths = ["services", "scripts"]
 pythonpath = ["scripts"]
-addopts = "-q --import-mode=importlib"
+addopts = "-q --import-mode=importlib -m 'not live'"
+markers = ["live: needs the running Docker stack and takes about two hours (.\\tasks.ps1 fault-check)"]

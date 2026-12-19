@@ -98,6 +98,6 @@ experiment, add realistic noise, and keep the true cause hidden from IncidentPil
 - [x] 2.2 Noise generator, uncertain own-change event, decoys
 - [x] 2.2b Remaining 4 faults implemented
 - [x] 2.2c Leak-word test passes
-- [ ] 2.3 Inject–fix–recover check passes for all 12 faults
-- [ ] 2.3b `docs/FAULTS.md` written with check results
-- [ ] `.\tasks.ps1 check` passes; STATUS.md updated; one-line log entry added
+- [x] 2.3 Inject–fix–recover check passes for all 12 faults
+- [x] 2.3b `docs/FAULTS.md` written with check results
+- [x] `.\tasks.ps1 check` passes; STATUS.md updated; one-line log entry added

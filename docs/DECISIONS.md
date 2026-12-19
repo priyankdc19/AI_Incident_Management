@@ -167,4 +167,15 @@ Each entry: date · decision · why · alternatives considered.
     and the noise are active. Alternatives: a delayed start so the decoy is written in real time (adds a pending
     run state; Phase 3 can still delay the inject itself), noise warnings logged by a new demo-app hook (a code
     path that exists only for noise), and a superuser lock session (cannot be ended by the catalog action).
+31. **2026-12-19 · The inject-fix-recover check is a `live` pytest suite with a generated results file.**
+    `services/fault_controller/tests/live/test_inject_fix_recover.py` runs against the running stack under the
+    calibration load (`.\tasks.ps1 fault-check`, about 80 minutes). It is marked `live` and excluded from
+    `.\tasks.ps1 check` and CI, which have no stack. The correct fix it applies is the run's own expected
+    proposal from the controller, through the same admin API and restart endpoint IncidentPilot will use, so the
+    check validates the label itself. Wrong fixes come from the SPEC catalog. Each scenario is retried once.
+    The test writes `docs/fault_check_results.md`; `docs/FAULTS.md` copies that table, so no result is typed by
+    hand. The stack client lives in `scripts/live_stack.py` (pytest's importlib mode cannot import from a
+    conftest) and reads keys from the `.env` file, not the process environment, so a stale exported variable
+    cannot shadow them. Alternatives: a standalone script (no per-fault pass/fail or retry structure), running
+    in CI (no Docker stack there, and 80 minutes per push).
 
