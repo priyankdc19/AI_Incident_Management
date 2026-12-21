@@ -6,32 +6,15 @@ Usage: uv run python -m incident_datasets.report pilot|full
 import argparse
 import statistics
 from collections import Counter, defaultdict
-from pathlib import Path
 
-from incident_datasets.campaign import OUTPUT, Attempt, Label, Paths
+from incident_datasets.campaign import OUTPUT, Paths
 from incident_datasets.checks import leak_hits
-
-
-def _read[T: (Attempt, Label)](path: Path, model: type[T]) -> list[T]:
-    if not path.exists():
-        return []
-    lines = path.read_text(encoding="utf-8").splitlines()
-    return [model.model_validate_json(line) for line in lines if line]
-
-
-def _secrets(label: Label) -> list[str]:
-    """Label values that must never appear in the bundle."""
-    return [
-        label.controller_run_id,
-        str(label.seed),
-        str(label.noise_seed),
-        label.expected_root_cause,
-    ]
+from incident_datasets.schema import Attempt, Label, label_secrets, read_jsonl
 
 
 def build(paths: Paths) -> str:
-    attempts = _read(paths.attempts, Attempt)
-    labels = {label.bundle_id: label for label in _read(paths.labels, Label)}
+    attempts = read_jsonl(paths.attempts, Attempt)
+    labels = {label.bundle_id: label for label in read_jsonl(paths.labels, Label)}
     accepted = [a for a in attempts if a.accepted]
     lines = [
         f"# Recording report: {paths.root.name}",
@@ -73,7 +56,7 @@ def build(paths: Paths) -> str:
     lines += ["", "## Leakage scan", ""]
     for attempt in accepted:
         label = labels[attempt.bundle_id]
-        hits = leak_hits(paths.bundles / attempt.bundle_id, _secrets(label))
+        hits = leak_hits(paths.bundles / attempt.bundle_id, label_secrets(label))
         sizes = sum(f.stat().st_size for f in (paths.bundles / attempt.bundle_id).iterdir())
         status = "clean" if not hits else f"{len(hits)} hits"
         lines.append(f"- `{attempt.bundle_id}` ({sizes / 1e6:.1f} MB): {status}")

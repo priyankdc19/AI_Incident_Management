@@ -1,7 +1,7 @@
 # Phase 3 reading: fault campaign and datasets
 
-Written 2026-12-19 at the start of Phase 3 and updated after each task. Current state: **tasks 3.1 and 3.2 done**
-(dataset design, action catalog, campaign runner and the 24-run pilot).
+Written 2026-12-19 at the start of Phase 3 and updated after each task. Current state: **3.1, 3.2 and the 3.3 validators done**;
+the baseline validity check and the test-split freeze wait for the full campaign (3.4).
 
 The file has two halves:
 
@@ -243,6 +243,54 @@ before `observed_at`. That is how a `lock_contention` bundle shows the blocking 
 
 ---
 
+## B3. Task 3.3: validators, baselines, quality report and freeze
+
+### What exists now
+
+- **Validators** (`incident_datasets.validators`). Each one returns a list of problems; empty means pass.
+  - *schemas:* every label has a bundle with all 9 files and valid `bundle.json`, and every bundle has a label.
+  - *splits:* every label matches its plan row; one bundle per row; no bundle id, seed or noise seed in two
+    splits (the seed-group rule from A4).
+  - *held-out fault:* `lock_contention` is flagged as held out and appears only in test (or the pilot).
+  - *catalog:* every expected answer is a valid action from the shared catalog, with valid parameters.
+  - *leakage:* no bundle contains a banned word or its own label's values (run id, seeds, cause sentence).
+  - *history reports:* reports exist only for history bundles (checked once 3.4 writes them).
+- **Baselines** (`incident_datasets.baselines`): majority class, alert-name lookup, blame latest change.
+  Each reads only the bundle and guesses a root-cause code. Wilson intervals give the uncertainty.
+- **Quality report** (`uv run python -m incident_datasets.quality pilot|full`): counts per fault and split,
+  discards, validators, noise shares, baselines and the validity verdict.
+- **Freeze** (`uv run python -m incident_datasets.freeze`): `manifests/splits.json` (bundle id to split) and
+  `manifests/test_sha256.txt`, a fingerprint of every test file and label. If any byte of the test split
+  changes, the fingerprint changes, so "we evaluated on the frozen test set" can be checked by anyone.
+
+### The baseline lesson (decision 39)
+
+A baseline is a deliberately dumb rule. The benchmark is only meaningful if dumb rules do badly on the hard
+groups (at most 40%). My first version fitted each rule on the same cases it was scored on. On the pilot,
+"blame latest change" then scored 79%. It was not clever: the text of the latest change is almost unique
+per bundle, so the lookup simply remembered each answer. This is called **overfitting** or memorising.
+
+The fix mirrors how IncidentPilot will work: the rules learn from the **history** split (what the agent's
+knowledge base holds) and are scored on **dev** cases they have never seen. The pilot has no history split,
+so it uses **leave-one-out**: each case is guessed from all the other cases. That is fair for lookups but
+distorts the majority rule when every cause is equally common, so pilot numbers are informative only.
+
+### Pilot result
+
+- Every validator passes on the 24 pilot bundles.
+- Noise is on target: a decoy change before 33% of incidents (target 30%), the fault's own neutral change
+  event in 58% of the cases that can have one (target 60%).
+- Leave-one-out on the pilot: alert-name lookup 33% overall (100% on the easy group, 0% on errors and
+  latency), blame latest change 0%. The real check runs on dev after the full campaign.
+
+### Verified
+
+- 39 datasets tests, including validator failures on hand-built recordings, baseline rules, Wilson values
+  and "the manifest changes when a test file or label changes".
+- `.\tasks.ps1 check` passes.
+
+---
+
 ## Glossary (Phase 3)
 
 | Term | Meaning |
@@ -261,6 +309,9 @@ before `observed_at`. That is how a `lock_contention` bundle shows the blocking 
 | Campaign runner | `incident_datasets.campaign`: injects, records, recovers, checks and labels each plan row. |
 | Discard | An attempt thrown away by a check; the row is retried with the same seeds. |
 | Quiet period | 5 minutes with no alert and no fault before each inject. |
+| Leave-one-out | Score each case with a rule fitted on all the other cases, so the rule never sees its own answer. |
+| Overfitting | A rule that memorises its training cases instead of learning something that carries over. |
+| SHA-256 manifest | A list of file fingerprints; any change to a file changes its fingerprint. |
 | Wilson interval | A confidence interval for a proportion that behaves well with small samples. |
 
 ## Check yourself
@@ -276,6 +327,6 @@ before `observed_at`. That is how a `lock_contention` bundle shows the blocking 
 
 ## What comes next
 
-- **Task 3.3:** validators (splits, leakage, catalog, held-out fault), the non-LLM baselines and their validity
-  check on dev, a quality report, and the frozen test split with a SHA-256 manifest. It works on recorded
-  bundles, so it needs the full campaign (task 3.4) or the pilot bundles to test against.
+- **Task 3.4:** the full campaign, 234 runs in overnight batches (about 36-38 hours), then the history reports
+  written by an LLM from history runs, and the bundles published as a GitHub release.
+- **Then 3.3b and 3.3c:** the baseline validity check on dev and the test-split freeze, on the new bundles.

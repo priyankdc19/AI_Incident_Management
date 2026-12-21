@@ -215,6 +215,29 @@ Every attempt goes to `campaign.jsonl` with its reason.
   Phase 2 adds overlap or noise.
 - `reports/quality_report.md` holds all of the above, plus counts per fault and split.
 
+### 6.2.1 Running the checks
+
+- `uv run python -m incident_datasets.quality pilot|full` runs every validator (schemas, splits, held-out
+  fault, catalog, leakage, history reports), the noise counts and the baselines, writes the quality report
+  (`output/pilot/quality_report.md` for the pilot, the committed `reports/quality_report.md` for the full
+  recording) and exits 1 if a validator fails.
+- `uv run python -m incident_datasets.freeze` writes `manifests/splits.json` and `manifests/test_sha256.txt`
+  (a SHA-256 for every file of every test bundle and for each test label); `--verify` checks them.
+
+### 6.2.2 Baselines
+
+Three non-LLM baselines predict a root-cause code from the bundle alone (`incident_datasets.baselines`):
+
+| Baseline | Reads | Predicts |
+|---|---|---|
+| majority class | nothing | the most common cause in the fitting cases |
+| alert-name lookup | the firing alert's name | the cause most often behind that alert |
+| blame latest change | the latest change event (kind and text) | the cause most often behind that change |
+
+They are **fitted on history and scored on dev** (decision 39): history is what IncidentPilot's RAG knows,
+and dev cases are unseen. Unseen keys fall back to the majority class; ties go to the alphabetically first
+code. The pilot has no history split, so it is scored leave-one-out and is informative only.
+
 ### 6.3 Owner review (pilot)
 
 The owner opens a few pilot bundles and checks they look like the live system:

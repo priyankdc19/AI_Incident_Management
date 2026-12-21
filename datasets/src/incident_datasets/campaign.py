@@ -24,10 +24,10 @@ from uuid import uuid4
 
 from pydantic import BaseModel
 
-from fault_controller.faults import FaultType
 from incident_datasets import checks
 from incident_datasets.faults import FAULTS, HELD_OUT
-from incident_datasets.plan import PlanRow, Split, full_plan, pilot_plan, read_plan, write_plan
+from incident_datasets.plan import PlanRow, full_plan, pilot_plan, read_plan, write_plan
+from incident_datasets.schema import SCHEMA_VERSION, Attempt, Label
 from incident_datasets.sources import (
     CHANGES_WINDOW,
     DB_WINDOW,
@@ -43,7 +43,6 @@ from incident_datasets.webhook import WebhookReceiver, alert_name
 
 ROOT = Path(__file__).resolve().parents[3]
 OUTPUT = ROOT / "datasets" / "output"
-SCHEMA_VERSION = 1
 OBSERVE_AFTER = timedelta(seconds=60)
 INGEST_LAG_S = 15  # let Prometheus and Loki take in the last seconds before reading the windows
 READY_DEADLINE_S = 600
@@ -55,46 +54,6 @@ MAX_DISCARD_SHARE = 0.15
 MIN_ATTEMPTS_FOR_SHARE = 8
 LOAD_ARGS = ["--mode", "variable", "--rate", "100", "--seed", "3302"]
 LOAD_WARMUP_S = 60
-
-
-class Attempt(BaseModel):
-    plan_row: int
-    attempt: int
-    fault_type: FaultType
-    split: Split
-    bundle_id: str
-    accepted: bool
-    reason: str | None
-    detail: str | None
-    alert: str | None
-    fired_after_s: float | None
-    recovered_after_s: float | None
-    started_at: str
-    seconds: float
-
-
-class Label(BaseModel):
-    schema_version: int
-    bundle_id: str
-    controller_run_id: str
-    plan_row: int
-    split: Split
-    fault_type: FaultType
-    group: str
-    held_out: bool
-    variant: dict[str, Any]
-    seed: int
-    noise_seed: int
-    own_change_event: bool
-    decoy: bool
-    root_cause_code: str
-    expected_root_cause: str
-    expected_proposal: dict[str, Any]
-    alert: str
-    fired_after_s: float
-    recovered_after_s: float
-    injected_at: str
-    observed_at: str
 
 
 @dataclass(frozen=True)

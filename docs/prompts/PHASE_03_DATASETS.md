@@ -78,7 +78,7 @@ Targets: a **24-run pilot** (2 per fault) first, then about **240 runs**: 80 his
 - [x] 3.1b Single action-catalog source file
 - [x] 3.2 Campaign runner + bundle writer; time per run measured
 - [x] 3.2b 24-run pilot recorded; owner reviewed a sample
-- [ ] 3.3 Split, leakage, catalog and held-out validators pass
+- [x] 3.3 Split, leakage, catalog and held-out validators pass
 - [ ] 3.3b Non-LLM baselines implemented; validity check passes on dev
 - [ ] 3.3c Quality report; test split frozen with SHA-256 manifest
 - [ ] 3.4 Full campaign recorded (discard rate reported)

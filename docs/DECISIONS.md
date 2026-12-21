@@ -247,3 +247,12 @@ Each entry: date · decision · why · alternatives considered.
     delivered about +430/s under the campaign load, fired `ApiHighErrorRate` after 76 s and cleared on its
     own about 50 s after the burst. Alternatives: a longer or larger burst with httpx (the client, not the
     burst size, was the limit), or several burst threads (more code for the same result).
+39. **2026-12-21 · Baselines are fitted on history and scored on dev.** The phase file said the alert-name
+    lookup is "learned on dev". Fitted and scored on the same cases, a lookup memorises near-unique keys: on
+    the pilot, blame-latest-change scored 79% because each latest change text is almost unique per bundle.
+    Leave-one-out removes that but distorts balanced data (majority class scores 0% instead of about 8%).
+    Fitting on history matches the agent, whose RAG knows only history, and scores on unseen dev cases.
+    History labels are already used for RAG reports, so no new label exposure. The pilot, which has no
+    history split, is scored leave-one-out and is informative only. Alternatives: in-sample on dev
+    (memorises), leave-one-out on dev (biased against majority), a hand-written change-to-cause rule
+    (our own judgement would set the baseline's score).

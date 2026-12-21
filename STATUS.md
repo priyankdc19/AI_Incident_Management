@@ -1,7 +1,7 @@
 # STATUS — IncidentPilot AI
 
 **Current phase:** Phase 3 — Fault campaign + datasets
-**Next task:** Phase 3 — Fault campaign + datasets, task 3.3 (`docs/prompts/PHASE_03_DATASETS.md`).
+**Next task:** Phase 3 — Fault campaign + datasets, task 3.4, the full campaign (`docs/prompts/PHASE_03_DATASETS.md`); 3.3b and 3.3c (validity check on dev, test-split freeze) run on its bundles.
 **Blockers:** none.
 
 Detailed per-task checklists and success criteria live at the bottom of each `docs/prompts/PHASE_*.md` file.
@@ -23,7 +23,7 @@ Estimates for Phases 2–9 were revised on 2026-12-18 (see log); the phase files
 - [x] **Phase 0 — Foundation** (estimated 1–2 days, took about 1 day) · `PHASE_00_FOUNDATION.md` — 10 of 10 tasks done — success criteria met
 - [x] **Phase 1 — Demo financial app** (estimated 4–5 days, took about 6 hours) · `PHASE_01_DEMO_APP.md` — tasks 1.1–1.4 done — success criteria met
 - [x] **Phase 2 — Fault injection controller** (estimated 1 day, took about 1.5 days) · `PHASE_02_FAULT_INJECTION.md` — tasks 2.1–2.3 done — success criteria met
-- [ ] **Phase 3 — Fault campaign + datasets** (1 day + about 20 h of machine time over 2–3 nights; the pilot measured about 38 h) · `PHASE_03_DATASETS.md` — tasks 3.1–3.2 done
+- [ ] **Phase 3 — Fault campaign + datasets** (1 day + about 20 h of machine time over 2–3 nights; the pilot measured about 38 h) · `PHASE_03_DATASETS.md` — 3.1, 3.2 and the 3.3 validators done
 - [ ] **Phase 4 — MCP servers + Agentic RAG** (1 day) · `PHASE_04_MCP_RAG.md`
 - [ ] **Phase 5 — LangGraph agents + memory** (1–2 days; prompt tuning) · `PHASE_05_AGENTS_MEMORY.md`
 - [ ] **Phase 6 — Harness + human-in-the-loop** (1 day) · `PHASE_06_HARNESS_HITL.md`
@@ -55,3 +55,4 @@ Estimates for Phases 2–9 were revised on 2026-12-18 (see log); the phase files
 - 2026-12-19 — 3.1 done: `docs/DATASETS.md` (bundle schema as of `observed_at` = webhook + 60 s with a named PromQL query set, label schema with root-cause codes, seeded plan with seed groups: 77 history / 55 dev / 44 validation / 58 test, `lock_contention` only in test, discard rules, leakage test, LLM rules, publishing) and the shared action catalog package `services/catalog` (`incident_catalog`: 10 actions, bounds, routes, proposal matching), now used by the fault controller and the live check (decisions 33, 34). The catalog exposed that the lock answer's pid exists only after apply; expected-answer columns are now filled after apply. Verified on the rebuilt stack.
 - 2026-12-19 — Planning: prompt-injection handling added to Phases 4-7 (typed untrusted fields, fenced prompts, harness flag, planted-instruction check with follow rate) and SPEC section 7 (decision 35). Docs only.
 - 2026-12-21 — 3.2 done: campaign runner `datasets/` (`incident_datasets`: seeded plan, webhook receiver on 127.0.0.1:8000, continuous DB sampler, 5-minute quiet period, bundle writer, discard checks, labels from the controller, resumable; decision 36) and the 24-run pilot: 24 of 24 accepted in 28 attempts, median 529 s per run, 5-10 MB per bundle, leakage scan clean. The pilot found and fixed four problems: logs cut to the last 50 s (now the full 30 min, gzip, decision 37), the spike burst delivering a third of its rate (aiohttp, decision 38), dropped keep-alive connections (reads retried once), and a demo-app race that left one connection idle in transaction after the leak fault was reverted (fixed in `db.py`, verified live). Owner reviewed four bundles with a plain-language walkthrough. Full campaign estimate: about 36-38 h and 1.6 GB.
+- 2026-12-21 — 3.3 (validators) done: `incident_datasets.validators` (schemas, splits by seed group, held-out fault, catalog, leakage, history reports), the three non-LLM baselines with Wilson intervals, the quality report (`incident_datasets.quality`) and the manifests and test-split freeze (`incident_datasets.freeze`). The pilot passes every validator; noise is on target (33% decoys, 58% own change events). Baselines are fitted on history and scored on dev (decision 39) after the pilot showed an in-sample lookup memorising change texts (79%). 3.3b and 3.3c need the full campaign's dev and test bundles.
