@@ -1,7 +1,8 @@
 # Phase 3 reading: fault campaign and datasets
 
-Written 2026-12-19 at the start of Phase 3 and updated after each task. Current state: **3.1, 3.2 and the 3.3 validators done**;
-the baseline validity check and the test-split freeze wait for the full campaign (3.4).
+Written 2026-12-19 at the start of Phase 3 and updated after each task. Current state (2026-12-21, 16:00): **3.1, 3.2 and the 3.3
+validators done; the 3.4 full campaign is recording** (15 of 234 rows, no discards). The baseline validity check
+and the test-split freeze wait for its bundles.
 
 The file has two halves:
 
@@ -291,6 +292,62 @@ distorts the majority rule when every cause is equally common, so pilot numbers 
 
 ---
 
+## B4. Task 3.4: the full campaign (in progress)
+
+### What the 234 rows are
+
+Each row of the plan is one staged incident: a fault, a seed that picks the fault's variant (how low the
+limit is, which flag breaks, how big the spike is), a seed for the background noise, and the split it
+belongs to. The runner breaks the app, waits for the alert, takes the snapshot (the bundle), fixes it and
+writes the label (the true answer, from the fault controller, kept in a separate file). So every row
+becomes one labelled example.
+
+234 = 11 faults x 20 runs, plus 14 runs of `lock_contention`, the fault that appears only in test. Different
+seeds make each run of a fault a little different, so a fault cannot be recognised by memorising one case.
+
+| Split | Runs | Use |
+|---|---|---|
+| history | 77 | IncidentPilot's past experience: an LLM writes a short postmortem for each, and those go into the knowledge base (Qdrant) for the agent to search. |
+| dev | 55 | practice cases for building and debugging, and the baseline validity check |
+| validation | 44 | comparing prompts and designs while tuning |
+| test | 58 | the final exam, frozen with a SHA-256 manifest and scored once; includes the 14 unseen-fault runs |
+
+Only history is "experience" the agent learns from. The other 157 runs are labelled too, but used only to
+measure the agent. Keeping them apart is what makes "it diagnosed incidents it had not seen" an honest claim.
+
+### Timeline and what happened
+
+- **2026-12-21 12:59.** Started after committing 3.3 (`b7f03ab`), so every bundle records a clean commit.
+- **13:40, stopped for low memory.** Claude Code stops background jobs when the laptop is about to run out
+  of memory (about 1 GB was left). Rows 0-2 were accepted; row 3 was cut off while saving its logs. Cleanup:
+  the active fault reverted, noise stopped, the half-written bundle deleted, so row 3 is simply redone.
+- **The cause and the fix (`45a17c4`).** The runner held all of a run's log lines in memory at once (about
+  190k lines, plus a copy of each to drop duplicates), several hundred MB at the moment of saving, on top
+  of Docker, Chrome and VS Code. It now writes each 5,000-line Loki page straight to the gzip file. Peak
+  memory for logs fell to 34 MB, and re-fetching row 2's logs gave a byte-identical file, so bundles from
+  before and after the fix match. Qdrant was stopped as well; Phase 3 does not use it.
+- **14:03, resumed** from row 3. The runner skips rows already in `campaign.jsonl`; restarting costs only
+  the 10-minute database warm-up.
+- **Closing the lid** for a few minutes did not pause anything: no sleep events, scrape gaps stayed at 5 s,
+  and the load generator logged no pause. Keep it open for the long stretches anyway.
+- **On battery** the stack drains about 0.5% a minute, so the charger must stay in for a run this long.
+
+### Progress (2026-12-21, 22:27)
+
+60 of 234 rows accepted, no discards or retries, about 8.6 minutes per run (15 rows at 16:00). The
+remaining 174 rows take about 25 hours: expected to finish around 23:00-00:00 on Tuesday 22 December.
+The charger dropped out a few times; the battery covers only about 1.5-2 hours of the stack.
+
+### Still to do in 3.4
+
+1. **History reports:** an OpenRouter model (a different family from the agent's, pinned model id and
+   prompt, decision 17) writes a postmortem for each of the 77 history runs. First a 10-report trial with
+   the cost measured and reviewed. Needs internet and a small spend.
+2. **Publish** the bundles, labels and plan as GitHub release assets with checksums (asks first).
+3. **Then 3.3b and 3.3c:** the baseline validity check on dev and the test-split freeze.
+
+---
+
 ## Glossary (Phase 3)
 
 | Term | Meaning |
@@ -312,6 +369,8 @@ distorts the majority rule when every cause is equally common, so pilot numbers 
 | Leave-one-out | Score each case with a rule fitted on all the other cases, so the rule never sees its own answer. |
 | Overfitting | A rule that memorises its training cases instead of learning something that carries over. |
 | SHA-256 manifest | A list of file fingerprints; any change to a file changes its fingerprint. |
+| Plan row | One staged incident: fault, variant seed, noise seed and split. |
+| Postmortem | A short written review of an incident: what happened, evidence, cause, fix and prevention. |
 | Wilson interval | A confidence interval for a proportion that behaves well with small samples. |
 
 ## Check yourself
@@ -327,6 +386,6 @@ distorts the majority rule when every cause is equally common, so pilot numbers 
 
 ## What comes next
 
-- **Task 3.4:** the full campaign, 234 runs in overnight batches (about 36-38 hours), then the history reports
-  written by an LLM from history runs, and the bundles published as a GitHub release.
+- **Task 3.4 (recording now):** finish the 234 runs, then the history reports and the release (B4).
 - **Then 3.3b and 3.3c:** the baseline validity check on dev and the test-split freeze, on the new bundles.
+- **Then Phase 4:** MCP servers that serve these bundles in replay mode, and the RAG knowledge base.

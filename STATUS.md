@@ -1,7 +1,7 @@
 # STATUS — IncidentPilot AI
 
 **Current phase:** Phase 3 — Fault campaign + datasets
-**Next task:** Phase 3 — Fault campaign + datasets, task 3.4, the full campaign (`docs/prompts/PHASE_03_DATASETS.md`); 3.3b and 3.3c (validity check on dev, test-split freeze) run on its bundles.
+**Next task:** Phase 3 — Fault campaign + datasets, task 3.4, the full campaign (`docs/prompts/PHASE_03_DATASETS.md`); 3.3b and 3.3c (validity check on dev, test-split freeze) run on its bundles. In progress: 60 of 234 rows recorded (2026-12-21 22:27), no discards, finish expected late on 2026-12-22.
 **Blockers:** none.
 
 Detailed per-task checklists and success criteria live at the bottom of each `docs/prompts/PHASE_*.md` file.
@@ -56,3 +56,4 @@ Estimates for Phases 2–9 were revised on 2026-12-18 (see log); the phase files
 - 2026-12-19 — Planning: prompt-injection handling added to Phases 4-7 (typed untrusted fields, fenced prompts, harness flag, planted-instruction check with follow rate) and SPEC section 7 (decision 35). Docs only.
 - 2026-12-21 — 3.2 done: campaign runner `datasets/` (`incident_datasets`: seeded plan, webhook receiver on 127.0.0.1:8000, continuous DB sampler, 5-minute quiet period, bundle writer, discard checks, labels from the controller, resumable; decision 36) and the 24-run pilot: 24 of 24 accepted in 28 attempts, median 529 s per run, 5-10 MB per bundle, leakage scan clean. The pilot found and fixed four problems: logs cut to the last 50 s (now the full 30 min, gzip, decision 37), the spike burst delivering a third of its rate (aiohttp, decision 38), dropped keep-alive connections (reads retried once), and a demo-app race that left one connection idle in transaction after the leak fault was reverted (fixed in `db.py`, verified live). Owner reviewed four bundles with a plain-language walkthrough. Full campaign estimate: about 36-38 h and 1.6 GB.
 - 2026-12-21 — 3.3 (validators) done: `incident_datasets.validators` (schemas, splits by seed group, held-out fault, catalog, leakage, history reports), the three non-LLM baselines with Wilson intervals, the quality report (`incident_datasets.quality`) and the manifests and test-split freeze (`incident_datasets.freeze`). The pilot passes every validator; noise is on target (33% decoys, 58% own change events). Baselines are fitted on history and scored on dev (decision 39) after the pilot showed an in-sample lookup memorising change texts (79%). 3.3b and 3.3c need the full campaign's dev and test bundles.
+- 2026-12-21 — 3.4 in progress: full campaign started 12:59, stopped at 13:40 by low memory while saving logs (fixed by streaming logs to disk page by page, commit 45a17c4), resumed 14:03 with Qdrant stopped. 60 of 234 rows recorded by 22:27, none discarded, about 8.6 min per run.
