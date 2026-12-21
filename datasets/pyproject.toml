@@ -1,0 +1,23 @@
+[project]
+name = "incident-datasets"
+version = "0.1.0"
+description = "Fault campaign runner, bundle writer, splits, validators and baselines (evaluation tooling only)"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "fault-controller",
+    "incident-catalog",
+    "httpx>=0.29.0",
+    "psycopg[binary]>=3.3.10",
+    "pydantic>=2.14.4",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/incident_datasets"]
+
+[tool.uv.sources]
+fault-controller = { workspace = true }
+incident-catalog = { workspace = true }

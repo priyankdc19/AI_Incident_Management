@@ -1,3 +1,5 @@
+from typing import get_args
+
 import pytest
 from incident_catalog import ACTIONS, ActionKind, Proposal, Target, matches, request_for
 from incident_catalog.actions import (
@@ -110,5 +112,5 @@ def test_catalog_bounds_are_within_the_admin_api(
 
 
 def test_restart_services_match_the_restart_endpoint_allowlist() -> None:
-    allowed = set(ServiceParams.model_fields["service"].annotation.__args__)
+    allowed = set(get_args(ServiceParams.model_fields["service"].annotation))
     assert allowed == set(RESTARTABLE_SERVICES)

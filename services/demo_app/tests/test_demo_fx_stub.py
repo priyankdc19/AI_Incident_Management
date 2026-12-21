@@ -60,7 +60,7 @@ def test_delay_slows_rates(stub: TestClient) -> None:
     assert _control(stub, delay_seconds=0.3) == 200
     start = time.perf_counter()
     stub.get("/rates", params={"base": "USD"})
-    assert time.perf_counter() - start >= 0.3
+    assert time.perf_counter() - start >= 0.25  # Windows timers can wake a few ms early
     state = stub.get("/control", headers={"X-Control-Key": CONTROL_KEY}).json()
     assert state == {"delay_seconds": 0.3, "error_rate": 0.0}
 

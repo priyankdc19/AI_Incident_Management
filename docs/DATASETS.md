@@ -31,8 +31,9 @@ a bundle points into the ground-truth table.
 
 The campaign runner, for each row of the plan:
 
-1. waits until the stack is healthy (no alert firing, no fault active; at most 10 minutes);
-2. restarts the noise generator with the row's noise seed;
+1. waits until the stack is healthy (no alert pending or firing, no fault active; at most 10 minutes);
+2. restarts the noise generator with the row's noise seed, then waits for a **quiet period**: the stack stays
+   healthy for 5 minutes, so the minutes before the alert show only this run and noise (decision 36);
 3. injects the row's fault with the row's seed (the controller draws the variant, its own change event and the
    decoy from that seed);
 4. waits for the first Alertmanager webhook (at most 10 minutes). If it is not one of the fault's expected alerts
@@ -43,6 +44,12 @@ The campaign runner, for each row of the plan:
 7. checks the quality rules (section 6) and marks the attempt accepted or discarded.
 
 The variable load (`scripts/load.py --mode variable --rate 100`) runs for the whole campaign, not per run.
+Alertmanager's webhook goes to the campaign runner, which listens where IncidentPilot will (`ALERT_WEBHOOK_URL`,
+port 8000), so `alert.json` is exactly what IncidentPilot would receive.
+
+Runs follow each other, so the older part of a 30-minute window can show an earlier, resolved incident, as a
+busy real system would. The quiet period keeps at least the last 5 minutes before inject (about 7–8 minutes
+before `observed_at`) free of other runs.
 
 ## 3. Bundle schema (version 1)
 
@@ -52,13 +59,13 @@ tool would have returned (decision 15). A bundle contains no label, seed, fault 
 
 | File | Content | Window |
 |---|---|---|
-| `bundle.json` | `schema_version`, `bundle_id`, `observed_at`, the window of each source, row counts and any truncation, recorder git commit | - |
+| `bundle.json` | `schema_version`, `bundle_id`, `observed_at`, the window of each source, row counts, recorder git commit (suffixed `-dirty` when the working tree had uncommitted changes) | - |
 | `alert.json` | the Alertmanager webhook payload that opened the incident, as received | - |
 | `alerts_state.json` | every alert Prometheus reports (pending or firing) at `observed_at` | instant |
 | `metrics.json` | the result of every query in the recorded query set (section 3.2) | 30 min, 15 s step |
-| `logs.jsonl` | log lines of `demo-api` and `demo-worker` from Loki, oldest first (the FX provider is external, so it has no logs here) | 30 min, newest 5,000 lines |
+| `logs.jsonl.gz` | every log line of `demo-api` and `demo-worker` from Loki, oldest first, gzip-compressed (the FX provider is external, so it has no logs here) | 30 min, all lines |
 | `changes.json` | rows of `change_events` (deployments, config and flag changes, maintenance) | 2 h |
-| `config.json` | `GET /admin/config`: pool size, concurrency limit, feature flags, worker config and version | instant |
+| `config.json` | `GET /admin/config`: pool size, concurrency limit, feature flags, worker config and version; when the API is down, the error a live tool would get | instant |
 | `db_activity.jsonl` | one sample every 10 s (section 3.3) | 10 min |
 | `db_schema.json` | indexes per demo table, from `pg_indexes` | instant |
 
@@ -88,10 +95,12 @@ the full campaign (task 3.4).
 | `api_request_rate` | requests per second by endpoint and status |
 | `api_error_ratio` | share of requests answered with 5xx |
 | `api_latency_p50`, `api_latency_p95` | latency quantiles by endpoint |
+| `api_latency_p95_overall` | 95th percentile over all endpoints (what the latency alert uses) |
 | `api_in_flight`, `api_in_flight_limit` | requests being served, and the limit |
 | `db_pool_in_use`, `db_pool_size` | request-pool connections checked out, and the pool size |
 | `dependency_request_rate` | FX provider calls per second by outcome |
 | `dependency_latency_p95` | FX provider call latency |
+| `process_cpu` | CPU seconds per second of the API and the worker processes |
 | `job_queue_depth` | jobs waiting |
 | `jobs_processed_rate`, `jobs_failed_rate` | jobs completed and failed per second by job type |
 | `reconciliation_mismatches` | mismatches found in the last 5 minutes |
@@ -181,11 +190,11 @@ Rules the splitter and validators enforce:
 
 | Discard reason | Rule |
 |---|---|
-| `stack_unhealthy` | an alert was still firing, or a fault still active, 10 minutes before inject |
+| `stack_unhealthy` | the stack was not healthy within 10 minutes, or found no 5-minute quiet period within 10 more |
 | `no_alert` | no webhook within 10 minutes of inject |
 | `unexpected_alert` | the first webhook was not one of the fault's expected alerts |
 | `data_gap` | Prometheus has a gap of more than 15 s inside the window, or the load generator logged a pause (laptop standby) |
-| `incomplete_bundle` | a source is empty that cannot be empty (no metrics, no config, fewer than 50 database samples) |
+| `incomplete_bundle` | a source is empty that cannot be empty (no metrics, or fewer than 50 database samples) |
 | `not_recovered` | alerts did not clear within 7 minutes of revert |
 | `recorder_error` | the recorder failed; the error is logged |
 

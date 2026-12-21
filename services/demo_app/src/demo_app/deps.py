@@ -56,7 +56,7 @@ def get_session(
     db: Annotated[Database, Depends(get_db)], config: Annotated[RuntimeConfig, Depends(get_config)]
 ) -> Iterator[Session]:
     if config.flag(CONNECTION_REUSE_FLAG) and next(_request_counter) % REUSE_EVERY_N_REQUESTS == 0:
-        db.hold_connection()
+        db.hold_connection(lambda: config.flag(CONNECTION_REUSE_FLAG))
     with db.session() as session:
         yield session
 

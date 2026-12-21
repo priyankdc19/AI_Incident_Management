@@ -1,7 +1,7 @@
 # Phase 3 reading: fault campaign and datasets
 
-Written 2026-12-19 at the start of Phase 3 and updated after each task. Current state: **task 3.1 done**
-(dataset design and the shared action catalog).
+Written 2026-12-19 at the start of Phase 3 and updated after each task. Current state: **tasks 3.1 and 3.2 done**
+(dataset design, action catalog, campaign runner and the 24-run pilot).
 
 The file has two halves:
 
@@ -178,6 +178,71 @@ right after apply. A run interrupted before that is reverted on restart and neve
 
 ---
 
+## B2. Task 3.2: the campaign runner and the pilot
+
+### What the runner does (`datasets/`, package `incident_datasets`)
+
+`uv run python -m incident_datasets.campaign pilot|full` works through a fixed plan, one row per run. A plan
+row is a fault, a seed, a noise seed and a split; the plan is generated from a fixed seed and saved to
+`plan.jsonl`, so it is the same every time. Each attempt:
+
+1. **Ready.** Waits until no alert is pending or firing and no fault is active, restarts background noise with
+   the row's seed, then waits for 5 quiet minutes (decision 36).
+2. **Inject.** Asks the fault controller to break the app.
+3. **Fire.** The runner is the Alertmanager webhook (127.0.0.1:8000, where IncidentPilot will listen in
+   Phase 5), so it gets the exact alert payload IncidentPilot would get.
+4. **Record.** At `observed_at` (webhook + 60 s) it saves what the tools would see: the alert, config, schema,
+   then 30 minutes of metrics and logs, 2 hours of change events and 10 minutes of database samples.
+5. **Recover.** Reverts the fault and waits for every alert to clear.
+6. **Check.** Discards the attempt on a scrape gap over 15 s, a load-generator pause, missing metrics or too
+   few database samples. A discarded row is retried up to 3 times with the same seeds.
+7. **Label.** Writes the answer from the fault controller's revert response to `labels/labels.jsonl`,
+   separate from the bundle.
+
+Every attempt goes to `campaign.jsonl`, so a stopped campaign resumes where it stopped.
+`uv run python -m incident_datasets.report pilot` writes a report: per-fault table, time per run, discards
+and a leakage scan of every accepted bundle (banned words plus the label's run id, seeds and cause text).
+
+**Why a sampler for the database.** Postgres keeps no history of sessions; `pg_stat_activity` only shows
+now. A background thread reads it every 10 s for the whole campaign, so a bundle can hold the 10 minutes
+before `observed_at`. That is how a `lock_contention` bundle shows the blocking session.
+
+### What the pilot found and changed
+
+- **Logs were cut to 50 seconds.** The API writes one line per request (about 100 a second), so the planned
+  "newest 5,000 lines" held only the last 50 s. The runner now pages Loki 5,000 lines at a time and keeps
+  the whole 30 minutes, gzip-compressed (about 150k lines, 4-5 MB per bundle; decision 37).
+- **`transient_spike` raised no alert, twice.** The fault controller's traffic burst used async httpx, which
+  tops out near 150-300 requests/s on one core, so "+400/s" delivered +100-170/s. It now uses aiohttp, the
+  same fix as the load generator (decision 38); the burst reaches +430/s and the alert fires in about 80 s.
+- **Two runs lost to a dropped connection.** Docker Desktop's port forwarding now and then closes a kept-alive
+  connection, and the runner treated it as an error. Read requests are now retried once; writes are not.
+- **The recorded commit now says `-dirty`** when the code that ran has uncommitted changes.
+- **A stuck database connection after the leak fault.** When `conn_reuse_v2` was switched off, a request
+  already waiting for a connection got one right after the release and kept it, open in a transaction,
+  until the API restarted. Six later pilot bundles showed it: a false clue pointing at a lock or a leak. The
+  demo app now closes a connection it gets after reuse was switched off; two live leak-and-revert runs left
+  nothing behind. The pilot bundles are not reused, so the full campaign starts clean.
+
+### Pilot result (24 rows, 2 per fault)
+
+- 28 attempts, 24 accepted, 4 discarded (2 spike before the fix, 2 dropped connections). Every bundle clean
+  in the leakage scan.
+- Time per run: median 529 s (about 9 minutes); worker and batch faults take up to 11 minutes because they
+  clear slowly. Bundles are 5-10 MB, 157 MB for the pilot.
+- Each fault's alert matched its expected alert set. `fx_provider_slow` fired the latency alert once and the
+  error alert once, which is good: the alert name alone cannot tell the agent the cause.
+- **Full campaign estimate:** 234 rows at about 9.2 minutes is about 36 hours, about 38 with retries, and about
+  1.6 GB of bundles. Task 3.4 runs it in overnight batches; the runner resumes between batches.
+
+### Verified
+
+- `.\tasks.ps1 check` passes (270 tests), including tests for the plan, alert sets, discard checks, leak scan,
+  webhook receiver and the read retry.
+- The pilot itself, on the live stack, with the report in `datasets/output/pilot/report.md` (git-ignored).
+
+---
+
 ## Glossary (Phase 3)
 
 | Term | Meaning |
@@ -193,6 +258,9 @@ right after apply. A run interrupted before that is reverted on restart and neve
 | Validity check | Baselines must score at most 40% on latency and errors, or the benchmark is too easy. |
 | Root-cause code | One of 12 cause categories the diagnosis picks from, plus `unknown`. |
 | Action catalog | The single list of remediation actions, their bounds and routes (`incident_catalog`). |
+| Campaign runner | `incident_datasets.campaign`: injects, records, recovers, checks and labels each plan row. |
+| Discard | An attempt thrown away by a check; the row is retried with the same seeds. |
+| Quiet period | 5 minutes with no alert and no fault before each inject. |
 | Wilson interval | A confidence interval for a proportion that behaves well with small samples. |
 
 ## Check yourself
@@ -208,5 +276,6 @@ right after apply. A run interrupted before that is reverted on restart and neve
 
 ## What comes next
 
-- **Task 3.2:** the campaign runner and bundle writer, then the 24-run pilot (2 per fault). You review a few
-  bundles to check they look like the live system. The time per run is measured to plan the overnight batches.
+- **Task 3.3:** validators (splits, leakage, catalog, held-out fault), the non-LLM baselines and their validity
+  check on dev, a quality report, and the frozen test split with a SHA-256 manifest. It works on recorded
+  bundles, so it needs the full campaign (task 3.4) or the pilot bundles to test against.

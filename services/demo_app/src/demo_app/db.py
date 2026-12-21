@@ -1,6 +1,7 @@
 """Database access: a resizable request pool, a control pool for admin work, held connections."""
 
 import threading
+from collections.abc import Callable
 from typing import cast
 
 from sqlalchemy import URL, Connection, Engine, QueuePool, create_engine, text
@@ -59,12 +60,19 @@ class Database:
             self.pool_size, self.pool_timeout = pool_size, pool_timeout
         old.dispose()
 
-    def hold_connection(self) -> None:
-        """Keep a pooled connection open in a transaction for later reuse (connection reuse)."""
+    def hold_connection(self, still_wanted: Callable[[], bool] = lambda: True) -> None:
+        """Keep a pooled connection open in a transaction for later reuse (connection reuse).
+
+        Getting a connection can wait for the pool. If reuse was switched off meanwhile, the
+        release has already run, so the connection is closed instead of held forever.
+        """
         connection = self.engine.connect()
         connection.execute(text("SELECT 1"))
         with self._lock:
-            self._held.append(connection)
+            if still_wanted():
+                self._held.append(connection)
+                return
+        connection.close()
 
     def release_held(self) -> None:
         with self._lock:

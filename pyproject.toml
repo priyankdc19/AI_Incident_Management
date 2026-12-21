@@ -7,6 +7,7 @@ dependencies = [
     "demo-app",
     "incident-catalog",
     "fault-controller",
+    "incident-datasets",
     "incidentpilot",
     "mcp-servers",
 ]
@@ -21,12 +22,13 @@ dev = [
 ]
 
 [tool.uv.workspace]
-members = ["services/*"]
+members = ["services/*", "datasets"]
 
 [tool.uv.sources]
 demo-app = { workspace = true }
 incident-catalog = { workspace = true }
 fault-controller = { workspace = true }
+incident-datasets = { workspace = true }
 incidentpilot = { workspace = true }
 mcp-servers = { workspace = true }
 
@@ -53,10 +55,10 @@ strict = true
 ignore_missing_imports = true
 # Each service has its own tests/conftest.py; name modules by path so they do not clash.
 explicit_package_bases = true
-mypy_path = "services/demo_app/src:services/fault_controller/src:services/incidentpilot/src:services/mcp_servers/src:scripts"
+mypy_path = "datasets/src:services/catalog/src:services/demo_app/src:services/fault_controller/src:services/incidentpilot/src:services/mcp_servers/src:scripts"
 
 [tool.pytest.ini_options]
-testpaths = ["services", "scripts"]
+testpaths = ["services", "scripts", "datasets"]
 pythonpath = ["scripts"]
 addopts = "-q --import-mode=importlib -m 'not live'"
 markers = ["live: needs the running Docker stack and takes about two hours (.\\tasks.ps1 fault-check)"]

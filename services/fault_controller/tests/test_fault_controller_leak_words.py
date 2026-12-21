@@ -7,7 +7,6 @@ includes the code lines a stack trace shows. Docstrings and comments never reach
 
 import ast
 import random
-import re
 from pathlib import Path
 
 import pytest
@@ -17,6 +16,7 @@ from demo_app.seed import FEATURE_FLAGS
 from fault_controller import noise_text
 from fault_controller.controller import FaultController, InjectRequest
 from fault_controller.faults import CONFIG_AUTHOR, FAULTS, FaultType
+from fault_controller.leak_words import leaks
 from fault_controller.noise import ACTIONS, NoiseGenerator
 from fault_controller.settings import Settings
 from fault_controller.targets import (
@@ -27,43 +27,6 @@ from fault_controller.targets import (
 )
 
 ROOT = Path(__file__).resolve().parents[3]
-CAUSE_WORDS = (
-    "fault",
-    "faults",
-    "inject",
-    "injected",
-    "injection",
-    "chaos",
-    "leak",
-    "leaking",
-    "leaked",
-    "too low",
-    "too small",
-    "missing index",
-    "contention",
-    "bad input",
-    "spike",
-    "paused",
-    "broken",
-    "sabotage",
-)
-BANNED = re.compile(
-    r"\b("
-    + "|".join(
-        re.escape(word)
-        for word in (*CAUSE_WORDS, *(fault.value.replace("_", " ") for fault in FaultType))
-    )
-    + r")\b"
-)
-
-
-def _normalise(value: str) -> str:
-    """Lower case, with identifier separators as spaces, so `conn_reuse_v2` reads as words."""
-    return re.sub(r"[_\-./:]+", " ", value).lower()
-
-
-def _leaks(texts: list[str]) -> list[str]:
-    return [value for value in texts if BANNED.search(_normalise(value))]
 
 
 def _code_text(path: Path) -> list[str]:
@@ -94,13 +57,13 @@ def _code_text(path: Path) -> list[str]:
 
 
 def test_the_pattern_catches_what_it_should() -> None:
-    assert _leaks(["db_connection_leak", "Fault injected", "worker paused", "LOCK CONTENTION"]) == [
+    assert leaks(["db_connection_leak", "Fault injected", "worker paused", "LOCK CONTENTION"]) == [
         "db_connection_leak",
         "Fault injected",
         "worker paused",
         "LOCK CONTENTION",
     ]
-    assert _leaks(["default_concurrency", "config update: api settings", "rate limit"]) == []
+    assert leaks(["default_concurrency", "config update: api settings", "rate limit"]) == []
 
 
 def test_static_agent_visible_text_is_clean(settings: Settings) -> None:
@@ -118,7 +81,7 @@ def test_static_agent_visible_text_is_clean(settings: Settings) -> None:
         IMPORT_APPLICATION_NAME,
         Settings.model_fields["reporting_db_user"].default,
     ]
-    assert _leaks(texts) == []
+    assert leaks(texts) == []
 
 
 @pytest.mark.parametrize(
@@ -131,17 +94,17 @@ def test_static_agent_visible_text_is_clean(settings: Settings) -> None:
 )
 def test_alerting_config_is_clean(relative: str) -> None:
     lines = (ROOT / relative).read_text(encoding="utf-8").splitlines()
-    assert _leaks([line for line in lines if not line.lstrip().startswith("#")]) == []
+    assert leaks([line for line in lines if not line.lstrip().startswith("#")]) == []
 
 
 def test_demo_app_code_that_can_reach_a_log_is_clean() -> None:
     source = ROOT / "services/demo_app/src/demo_app"
-    leaks = {
+    hits = {
         str(path.relative_to(source)): found
         for path in sorted(source.rglob("*.py"))
-        if (found := _leaks(_code_text(path)))
+        if (found := leaks(_code_text(path)))
     }
-    assert leaks == {}
+    assert hits == {}
 
 
 def _runtime_text(engine: Engine) -> list[str]:
@@ -165,7 +128,7 @@ def test_runtime_text_while_a_fault_is_active_is_clean(
     controller: FaultController, demo_engine: Engine, fault_type: FaultType
 ) -> None:
     controller.inject(fault_type, InjectRequest(seed=3, own_change_event=True, decoy=True))
-    assert _leaks(_runtime_text(demo_engine)) == []
+    assert leaks(_runtime_text(demo_engine)) == []
 
 
 def test_noise_text_written_at_runtime_is_clean(targets: Targets, demo_engine: Engine) -> None:
@@ -174,4 +137,4 @@ def test_noise_text_written_at_runtime_is_clean(targets: Targets, demo_engine: E
     for _ in range(10):
         for action in ACTIONS:
             noise.act(action, rng)
-    assert _leaks(_runtime_text(demo_engine)) == []
+    assert leaks(_runtime_text(demo_engine)) == []

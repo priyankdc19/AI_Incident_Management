@@ -138,6 +138,15 @@ def test_connection_reuse_flag_holds_connections_until_switched_off(
     assert db.engine.pool.checkedout() == 0  # type: ignore[attr-defined]
 
 
+def test_a_connection_got_after_reuse_is_switched_off_is_not_held(client: TestClient) -> None:
+    # A request decides to hold a connection, waits for the pool, and gets one only after the
+    # flag was switched off and the held connections released. It must not keep that one.
+    db = _db(client)
+    db.hold_connection(lambda: False)
+    assert db.held_count() == 0
+    assert db.engine.pool.checkedout() == 0  # type: ignore[attr-defined]
+
+
 def test_flag_change_recorded_with_actor(
     client: TestClient, admin_headers: dict[str, str], engine: Engine
 ) -> None:

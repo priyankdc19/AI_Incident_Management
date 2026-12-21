@@ -220,3 +220,30 @@ Each entry: date · decision · why · alternatives considered.
     may act, the action catalog, and human approval. Alternatives: a blocking classifier or LLM-based
     detector (easy to evade, false positives would hide real evidence), or nothing (no measured claim).
 
+36. **2026-12-19 · The campaign runner owns the webhook, samples the database continuously, and waits for a
+    quiet period before each inject.** The runner (`datasets/`, package `incident_datasets`) listens on
+    127.0.0.1:8000, where `ALERT_WEBHOOK_URL` already points (IncidentPilot's port from Phase 5), so a bundle
+    stores the exact payload IncidentPilot would get and the moment it arrived; Docker Desktop reaches a
+    localhost-only listener through `host.docker.internal`, so no port is opened to the network. Postgres
+    keeps no session history, so a background sampler reads `pg_stat_activity` and table counters every 10 s
+    for the whole campaign, and the first inject waits until 10 minutes of samples exist. Runs follow each
+    other, so before each inject the stack must stay healthy for 5 minutes: the minutes before the alert then
+    show only this run and noise, while the older part of the window can hold an earlier, resolved incident,
+    as a busy system would. Cost: about 5 more minutes per run, measured in the pilot. Alternatives: a gap of
+    30 minutes between runs (clean windows, about 4 days of recording), or no gap (the previous fault's tail
+    right before the alert). The banned-word list moved to `fault_controller/leak_words.py` so the leak test
+    and the bundle leakage scan share it. The recorded query set gained `api_latency_p95_overall` (what the
+    latency alert measures) and `process_cpu` (the only CPU signal the demo services export).
+37. **2026-12-19 · Bundles keep every log line of the 30-minute window, gzip-compressed.** The demo API writes
+    one access line per request, about 100 lines a second under load, so the planned cap of the newest 5,000
+    lines held only the last 50 seconds and lost the onset. The runner now pages Loki forward 5,000 lines at
+    a time and writes `logs.jsonl.gz`: about 90k lines, 36 MB raw and 2.4 MB compressed per bundle (about
+    0.6 GB for the full campaign, git-ignored). Replay can then answer any log query live Loki could.
+    Alternatives: a 1-minute log window (loses pre-incident evidence), or only warnings and errors for the
+    window plus everything for the last 2 minutes (replay would no longer match live).
+38. **2026-12-19 · The fault controller's traffic burst uses aiohttp.** In the pilot, `transient_spike` raised no
+    alert twice: the httpx burst asked for +400 requests/s but delivered about +100-170/s, the same client
+    limit decision 32 found in the load generator. With aiohttp the weakest variant (+400/s for 120 s)
+    delivered about +430/s under the campaign load, fired `ApiHighErrorRate` after 76 s and cleared on its
+    own about 50 s after the burst. Alternatives: a longer or larger burst with httpx (the client, not the
+    burst size, was the limit), or several burst threads (more code for the same result).

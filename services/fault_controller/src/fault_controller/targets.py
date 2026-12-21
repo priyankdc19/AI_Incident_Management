@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Protocol
 
+import aiohttp
 import httpx
 import psycopg
 from sqlalchemy import (
@@ -304,11 +305,13 @@ class DemoApiTraffic:
             self._thread = None
 
     async def _burst(self, rate: float, seconds: float, accounts: int) -> None:
+        # aiohttp: async httpx tops out near 150-300 requests/s on one core (decision 32).
         rng = random.Random()  # noqa: S311 - traffic shape, not security
-        limits = httpx.Limits(max_connections=BURST_MAX_IN_FLIGHT)
-        async with httpx.AsyncClient(
-            base_url=self._base_url, timeout=HTTP_TIMEOUT_SECONDS, limits=limits
-        ) as client:
+        connector = aiohttp.TCPConnector(limit=BURST_MAX_IN_FLIGHT)
+        timeout = aiohttp.ClientTimeout(total=HTTP_TIMEOUT_SECONDS)
+        async with aiohttp.ClientSession(
+            base_url=self._base_url, connector=connector, timeout=timeout
+        ) as session:
             in_flight: set[asyncio.Task[None]] = set()
             start = time.monotonic()
             sent = 0
@@ -317,7 +320,7 @@ class DemoApiTraffic:
                 for _ in range(due):
                     if len(in_flight) < BURST_MAX_IN_FLIGHT:
                         path = f"/api/accounts/{rng.randint(1, accounts)}/transactions"
-                        task = asyncio.create_task(_get(client, path))
+                        task = asyncio.create_task(_get(session, path))
                         in_flight.add(task)
                         task.add_done_callback(in_flight.discard)
                 sent += due
@@ -327,10 +330,11 @@ class DemoApiTraffic:
             await asyncio.gather(*in_flight, return_exceptions=True)
 
 
-async def _get(client: httpx.AsyncClient, path: str) -> None:
+async def _get(session: aiohttp.ClientSession, path: str) -> None:
     # An overloaded API dropping requests is the point of a burst.
-    with contextlib.suppress(httpx.HTTPError):
-        await client.get(path)
+    with contextlib.suppress(aiohttp.ClientError, TimeoutError):
+        async with session.get(path) as response:
+            await response.read()
 
 
 def _latest_worker_config(conn: Connection) -> dict[str, Any]:

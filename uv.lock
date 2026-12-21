@@ -7,6 +7,7 @@ members = [
     "demo-app",
     "fault-controller",
     "incident-catalog",
+    "incident-datasets",
     "incidentpilot",
     "incidentpilot-workspace",
     "mcp-servers",
@@ -262,6 +263,7 @@ name = "fault-controller"
 version = "0.1.0"
 source = { editable = "services/fault_controller" }
 dependencies = [
+    { name = "aiohttp" },
     { name = "demo-app" },
     { name = "fastapi" },
     { name = "httpx" },
@@ -275,6 +277,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
+    { name = "aiohttp", specifier = ">=3.14.5" },
     { name = "demo-app", editable = "services/demo_app" },
     { name = "fastapi", specifier = ">=0.168.3" },
     { name = "httpx", specifier = ">=0.29.0" },
@@ -408,6 +411,27 @@ dependencies = [
 requires-dist = [{ name = "pydantic", specifier = ">=2.14.4" }]
 
 [[package]]
+name = "incident-datasets"
+version = "0.1.0"
+source = { editable = "datasets" }
+dependencies = [
+    { name = "fault-controller" },
+    { name = "httpx" },
+    { name = "incident-catalog" },
+    { name = "psycopg", extra = ["binary"] },
+    { name = "pydantic" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "fault-controller", editable = "services/fault_controller" },
+    { name = "httpx", specifier = ">=0.29.0" },
+    { name = "incident-catalog", editable = "services/catalog" },
+    { name = "psycopg", extras = ["binary"], specifier = ">=3.3.10" },
+    { name = "pydantic", specifier = ">=2.14.4" },
+]
+
+[[package]]
 name = "incidentpilot"
 version = "0.1.0"
 source = { editable = "services/incidentpilot" }
@@ -434,6 +458,7 @@ dependencies = [
     { name = "demo-app" },
     { name = "fault-controller" },
     { name = "incident-catalog" },
+    { name = "incident-datasets" },
     { name = "incidentpilot" },
     { name = "mcp-servers" },
 ]
@@ -452,6 +477,7 @@ requires-dist = [
     { name = "demo-app", editable = "services/demo_app" },
     { name = "fault-controller", editable = "services/fault_controller" },
     { name = "incident-catalog", editable = "services/catalog" },
+    { name = "incident-datasets", editable = "datasets" },
     { name = "incidentpilot", editable = "services/incidentpilot" },
     { name = "mcp-servers", editable = "services/mcp_servers" },
 ]
