@@ -4,6 +4,7 @@ Each read takes the moment it is "as of", so nothing after `observed_at` enters 
 from the repo's `.env` file by name; nothing here prints one.
 """
 
+import gzip
 import json
 import threading
 import time
@@ -185,49 +186,50 @@ class Stack:
         result = data.raise_for_status().json()["data"]["result"]
         return [float(ts) for ts, _ in result[0]["values"]] if result else []
 
-    def logs(self, end: datetime) -> list[dict[str, Any]]:
-        """Every log line of the window, oldest first.
+    def write_logs(self, end: datetime, path: Path) -> int:
+        """Write every log line of the window to a gzip JSONL file, oldest first; return the count.
 
         Loki returns at most LOG_PAGE lines per query, so this pages forward from the window
-        start. A page starts at the last timestamp already read (start is inclusive), so lines
-        sharing that timestamp are read twice and dropped as duplicates.
+        start and writes each page as it arrives: a full window is about 150k lines, too many to
+        hold in memory on this laptop. A page starts at the last timestamp already read (start is
+        inclusive), so lines at that timestamp come again and are skipped.
         """
         start_ns = int((end - LOGS_WINDOW).timestamp() * 1e9)
         end_ns = int(end.timestamp() * 1e9)
-        seen: set[tuple[int, str, str]] = set()
-        lines: list[tuple[int, dict[str, str], str]] = []
-        while True:
-            params: dict[str, str | int] = {
-                "query": '{service=~"demo-api|demo-worker"}',
-                "start": start_ns,
-                "end": end_ns,
-                "limit": LOG_PAGE,
-                "direction": "forward",
-            }
-            data = self._loki.get("/loki/api/v1/query_range", params=params)
-            page = [
-                (int(ts), stream["stream"], line)
-                for stream in data.raise_for_status().json()["data"]["result"]
-                for ts, line in stream["values"]
-            ]
-            for ts, labels, line in page:
-                key = (ts, json.dumps(labels, sort_keys=True), line)
-                if key not in seen:
-                    seen.add(key)
-                    lines.append((ts, labels, line))
-            if len(page) < LOG_PAGE:
-                break
-            start_ns = max(ts for ts, _, _ in page)
-        lines.sort(key=lambda item: item[0])
-        return [
-            {
-                "ts": iso(datetime.fromtimestamp(ts / 1e9, UTC)),
-                "service": labels.get("service"),
-                "level": labels.get("level"),
-                "line": line,
-            }
-            for ts, labels, line in lines
-        ]
+        boundary: set[tuple[int, str, str]] = set()
+        count = 0
+        with gzip.open(path, "wt", encoding="utf-8", newline="\n") as file:
+            while True:
+                params: dict[str, str | int] = {
+                    "query": '{service=~"demo-api|demo-worker"}',
+                    "start": start_ns,
+                    "end": end_ns,
+                    "limit": LOG_PAGE,
+                    "direction": "forward",
+                }
+                data = self._loki.get("/loki/api/v1/query_range", params=params)
+                page = sorted(
+                    (int(ts), json.dumps(stream["stream"], sort_keys=True), line)
+                    for stream in data.raise_for_status().json()["data"]["result"]
+                    for ts, line in stream["values"]
+                )
+                for key in page:
+                    if key in boundary:
+                        continue
+                    ts, labels, line = key
+                    stream = json.loads(labels)
+                    row = {
+                        "ts": iso(datetime.fromtimestamp(ts / 1e9, UTC)),
+                        "service": stream.get("service"),
+                        "level": stream.get("level"),
+                        "line": line,
+                    }
+                    file.write(json.dumps(row) + "\n")
+                    count += 1
+                if len(page) < LOG_PAGE:
+                    return count
+                start_ns = page[-1][0]
+                boundary = {key for key in page if key[0] == start_ns}
 
     def changes(self, end: datetime) -> list[dict[str, Any]]:
         with psycopg.connect(self._conninfo, row_factory=dict_row) as conn:

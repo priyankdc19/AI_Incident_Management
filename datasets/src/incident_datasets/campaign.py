@@ -8,7 +8,6 @@ accept or discard. Every attempt goes to campaign.jsonl, so a stopped campaign r
 """
 
 import argparse
-import gzip
 import json
 import shutil
 import subprocess
@@ -140,11 +139,7 @@ def _write_json(path: Path, value: Any) -> None:
 
 
 def _write_jsonl(path: Path, rows: list[dict[str, Any]]) -> None:
-    text = "".join(json.dumps(row) + "\n" for row in rows)
-    if path.suffix == ".gz":
-        path.write_bytes(gzip.compress(text.encode("utf-8")))
-    else:
-        path.write_text(text, encoding="utf-8")
+    path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
 
 
 def _append(path: Path, model: BaseModel) -> None:
@@ -327,11 +322,10 @@ class Campaign:
         _write_json(directory / "db_schema.json", self._stack.db_schema())
         time.sleep(INGEST_LAG_S)
         metrics = self._stack.metrics(observed_at)
-        logs = self._stack.logs(observed_at)
+        log_lines = self._stack.write_logs(observed_at, directory / "logs.jsonl.gz")
         changes = self._stack.changes(observed_at)
         samples = self._sampler.window(observed_at)
         _write_json(directory / "metrics.json", metrics)
-        _write_jsonl(directory / "logs.jsonl.gz", logs)
         _write_json(directory / "changes.json", changes)
         _write_jsonl(directory / "db_activity.jsonl", samples)
         windows = {
@@ -354,7 +348,7 @@ class Campaign:
                     "metric_series": sum(
                         len(query["result"]["result"]) for query in metrics["queries"].values()
                     ),
-                    "log_lines": len(logs),
+                    "log_lines": log_lines,
                     "changes": len(changes),
                     "db_samples": len(samples),
                 },
