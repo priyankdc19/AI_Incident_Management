@@ -292,7 +292,7 @@ distorts the majority rule when every cause is equally common, so pilot numbers 
 
 ---
 
-## B4. Task 3.4: the full campaign (in progress)
+## B4. Task 3.4: the full campaign (recorded; history reports and publishing left)
 
 ### What the 234 rows are
 
@@ -332,19 +332,45 @@ measure the agent. Keeping them apart is what makes "it diagnosed incidents it h
   and the load generator logged no pause. Keep it open for the long stretches anyway.
 - **On battery** the stack drains about 0.5% a minute, so the charger must stay in for a run this long.
 
-### Progress (2026-12-21, 22:27)
+### Result (2026-12-23, 01:54)
 
-60 of 234 rows accepted, no discards or retries, about 8.6 minutes per run (15 rows at 16:00). The
-remaining 174 rows take about 25 hours: expected to finish around 23:00-00:00 on Tuesday 22 December.
-The charger dropped out a few times; the battery covers only about 1.5-2 hours of the stack.
+All 234 rows recorded, each accepted on its first counted attempt (0% discarded), 1.5 GB, about 8.6
+minutes per run. Five interruptions, none lost data:
+
+- **Memory pressure (5 times).** Claude Code stops its background tasks when Windows runs very low on
+  memory, and Chrome was usually the biggest user. Each time: switch off the fault still active, stop
+  the noise, delete the half-written bundle (it never got a label), restart. The campaign skips rows
+  already in `campaign.jsonl` and re-records the interrupted row with the same seeds, so the data is
+  the same as an uninterrupted run would give.
+- **Power.** The charger kept slipping out; once the battery fell to 6%. One run on low battery took
+  894 s instead of about 520 s (Windows slows the CPU to save power); it was still recorded correctly.
+
+### What the quality report says (`datasets/reports/quality_report.md`)
+
+- **Counts:** 20 bundles per fault (7 history, 5 dev, 4 validation, 4 test); `lock_contention` 14, all
+  in test.
+- **Validators:** schemas, splits, held-out fault, catalog, leakage and history reports all pass. The
+  leakage scan reads every string in every bundle (including the full logs, about 17 minutes) and finds
+  no fault name and no label value.
+- **Noise:** a decoy change precedes 31% of incidents (target 30%); the fault's own change event shows
+  in 57% of those that have one (target 60%).
+- **Baselines on dev**, fitted on history. Alert-name lookup gets 45% overall: 100% on the "easy" faults
+  (each has its own alert) but only 33% on errors and 0% on latency. Blame-latest-change gets 11%
+  overall. Both stay at or below 40% on latency and errors, so the benchmark is valid: a model cannot
+  score well there by reading the alert name or blaming the newest change. It has to investigate.
+
+### Test split frozen
+
+`datasets/manifests/splits.json` lists every bundle and its split; `test_sha256.txt` holds a SHA-256
+checksum for each file of the 58 test bundles and their labels (580 lines). `freeze --verify` recomputes
+them; any change to the test data later would show up as a mismatch.
 
 ### Still to do in 3.4
 
-1. **History reports:** an OpenRouter model (a different family from the agent's, pinned model id and
+1. **History reports (3.4b):** an OpenRouter model (a different family from the agent's, pinned model id and
    prompt, decision 17) writes a postmortem for each of the 77 history runs. First a 10-report trial with
    the cost measured and reviewed. Needs internet and a small spend.
-2. **Publish** the bundles, labels and plan as GitHub release assets with checksums (asks first).
-3. **Then 3.3b and 3.3c:** the baseline validity check on dev and the test-split freeze.
+2. **Publish (3.4c)** the bundles, labels and plan as GitHub release assets with checksums (asks first).
 
 ---
 
