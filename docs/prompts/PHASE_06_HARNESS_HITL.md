@@ -14,6 +14,8 @@
 - **Harness checks, in order:** agent allowlist, input schema validation, step and budget limits, call with timeout,
   retry only transient errors (max 2), output validation, audit write.
 - **Defaults:** 15 steps per incident, 10 s per call, 2 retries, token and cost budget from env.
+- **Result size cap (decision 42):** every tool result is cut to a fixed size (from env) before it reaches a
+  model, with a note that it was cut. Required before any agent is given the third-party Prometheus server.
 - **Breach behaviour:** end the run safely or escalate to a human. **IMPORTANT:** never continue silently.
 - **Audit log:** who (agent or person), what (tool or decision), arguments, result, timestamp, incident id, approval id.
   The application DB role has INSERT and SELECT only; UPDATE and DELETE are revoked, so the log is append-only.
@@ -77,7 +79,7 @@
 ## Checklist
 - [ ] Read AGENTS.md, MASTER_PROMPT.md, STATUS.md; confirm Phase 5 is closed
 - [ ] 6.1 Tool allowlists per agent
-- [ ] 6.1b Step limit, timeouts, retries, token/cost budget
+- [ ] 6.1b Step limit, timeouts, retries, token/cost budget, tool-result size cap (decision 42)
 - [ ] 6.1c Schema validation on every tool call
 - [ ] 6.1d Append-only audit log (UPDATE/DELETE revoked)
 - [ ] 6.1e Injection flag on tool results (audited, shown to the approver, never blocks)

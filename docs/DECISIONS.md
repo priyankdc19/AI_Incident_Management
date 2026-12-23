@@ -288,3 +288,39 @@ Each entry: date · decision · why · alternatives considered.
     time. Tests needing the stack are marked `stack` (`.\tasks.ps1 mcp-check`, out of `check`).
     Alternatives: stdio (each client starts its own server process, no shared service), one container per
     server (four times the base memory).
+42. **2026-12-23 · Third-party MCP server: `pab1it0/prometheus-mcp-server` 1.6.2, read-only, no secrets.**
+    Reviewed on 2026-12-23 (GitHub API figures):
+    | Server | Licence | Last release · last commit | Open issues+PRs | Needs | Verdict |
+    |---|---|---|---|---|---|
+    | pab1it0/prometheus-mcp-server | MIT | v1.6.2 2026-08-03 · 2026-11-03 | 8 | Prometheus URL only | **chosen** |
+    | crystaldba/postgres-mcp (Postgres MCP Pro) | MIT | v0.3.0 2025-05-16 · 2026-11-30 | 96 | DB password; SELECT on app tables for EXPLAIN | no |
+    | github/github-mcp-server | MIT | v2.4.2 2026-12-22 · 2026-12-23 | 549 | GitHub token | no |
+    | grafana/loki-mcp | none | v0.6.0 2025-07-02 · archived | 10 | Loki URL | no |
+    The Prometheus server only sends `GET /api/v1/...` requests (source read at v1.6.2), marks all six tools
+    read-only, and Prometheus here holds only the demo app's metrics (the fault controller is not scraped).
+    It runs as compose service `prometheus-mcp`, image pinned by digest (`sha256:3c39213012...`), streamable
+    HTTP on 127.0.0.1:8011, no `.env` values, no volumes, read-only filesystem, all capabilities dropped,
+    no-new-privileges, 8 s request timeout, 128 MB limit (about 65 MB used). Postgres MCP Pro would need a
+    database secret, read access to financial tables and adds little over `get_db_activity`; its last release
+    is 19 months old. The GitHub server needs a token and would give the agent this repository, which holds
+    the fault controller and the fault catalog (a ground-truth leak). Loki's is archived and unlicensed.
+    Use: its results are system data and are treated as untrusted as a whole (it has no `untrusted_text`
+    fields; its errors repeat the query and Prometheus's internal URL). It offers free PromQL, which our
+    `query_promql` deliberately does not; the risk is query cost, bounded by the timeout, so the Phase 6
+    harness gives its query and discovery tools (not `health_check`) to the investigation agent only, and
+    Phase 7 can measure it as an ablation. **Cost guard:** a free range query can return about a megabyte
+    (hundreds of thousands of tokens), so (1) the Phase 6 harness caps the size of every tool result before it
+    reaches a model, for every server, and (2) no agent is given this server until that cap exists. The
+    OpenRouter workspace limit of $1.00 a day is the last stop, not the plan. Tests:
+    `test_mcp_servers_third_party.py` (pin and no secrets in compose; under `mcp-check`, the container is
+    locked down, every tool is read-only and answers, no fault-controller metric).
+43. **2026-12-23 · Prompt cost: four lossless savings; no cheaper per-step model, no AI prompt compression.**
+    Owner's choice, to cut token cost without risking accuracy. Built into Phase 5 and enforced in Phase 6:
+    (1) tools summarise in code before a model sees anything (already true of our MCP tools); (2) prompt
+    caching: the fixed part of each prompt (instructions, tool descriptions) comes first and is byte-for-byte
+    identical across calls, the changing part last; (3) compact JSON (no indentation, empty fields dropped);
+    (4) later steps receive evidence ids with one-line summaries, not earlier tool output in full. Every agent
+    step uses the same agent model (`openai/gpt-6-luna`). Rejected: a cheaper model for easy steps (may lower
+    accuracy), and model-based compression such as LLMLingua (can drop the numbers a diagnosis rests on, adds a
+    model, can break the untrusted-text fences of decision 35). Phase 7 reports tokens and cost per incident,
+    including the share of cached input.

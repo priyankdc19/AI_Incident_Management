@@ -24,6 +24,9 @@
 - **Remediation output:** action code from the catalog, parameters, risk, expected effect. Anything outside the catalog
   is rejected by validation. `escalate_to_human` and `no_action_monitor` are valid and skip execution.
 - **Context engineering:** each node receives a built context (alert, relevant evidence ids, short snippets), not the whole state.
+- **Prompt cost (decision 43):** fixed prompt part first and byte-identical across calls (prompt caching), the
+  changing part last; compact JSON with empty fields dropped; later steps get evidence ids with one-line summaries,
+  not full earlier tool output. Every step uses the agent model; no cheaper per-step model, no AI prompt compression.
 - **Memory:** short-term = checkpoints. Long-term = a verified, approved resolution stored in Postgres and indexed in Qdrant as `verified_resolution`.
   A settings flag disables long-term writes; the evaluation runner always sets it (Phase 7).
 - **IMPORTANT:** agents must not import dataset labels or the fault controller code. Add an import-check test.
@@ -80,7 +83,7 @@
 - [ ] 5.1 `IncidentState` model + LangGraph graph with conditional edges
 - [ ] 5.1b Postgres checkpointer (short-term memory)
 - [ ] 5.2 Triage, investigation, knowledge, diagnosis, remediation, verification agents
-- [ ] 5.2b Versioned prompts in `services/incidentpilot/prompts/`
+- [ ] 5.2b Versioned prompts in `services/incidentpilot/prompts/`; cache-friendly layout and compact context (decision 43); test that the fixed prefix is identical across calls
 - [ ] 5.2c Diagnosis cites existing evidence ids and lists ruled-out causes; remediation limited to the catalog incl. escalate / no-action
 - [ ] 5.2d Tool and retrieval content fenced as untrusted in every prompt; escaping test passes
 - [ ] 5.3 Long-term memory: verified resolutions in Postgres + Qdrant

@@ -1,8 +1,8 @@
 # Phase 4 reading: MCP servers and Agentic RAG
 
-Written 2026-12-23 at the start of Phase 4 and updated after each task. Current state (2026-12-23): **4.0 and 4.1
-done** (four MCP servers built, tested and running in Docker). 4.2 (a third-party MCP server) and 4.3 (RAG on
-Qdrant with runbooks) are next.
+Written 2026-12-23 at the start of Phase 4 and updated after each task. Current state (2026-12-23): **4.0, 4.1 and
+4.2 done** (four MCP servers of our own plus one third-party server, all running in Docker). 4.3 (RAG on Qdrant
+with runbooks) is next.
 
 The file has two halves:
 
@@ -133,3 +133,29 @@ difference is often the clue.
    "an approval token is required; nothing was executed".
 2. See the log line per call: `docker logs incidentpilot-mcp-servers-1 --tail 5`.
 3. Read decision 41 and check it matches what you saw.
+
+## B5. Task 4.2: the third-party server
+
+Real companies rarely build every tool themselves; they also plug in servers written by others. The question is
+then "can we trust it?", answered by a short review: who maintains it, under what licence, how recently, and what
+access it asks for. Four candidates were reviewed (decision 42 has the table):
+
+- **Prometheus MCP server** (pab1it0): MIT licence, released in August and still committed to in November, 8 open
+  issues. It only reads from Prometheus and needs no password. **Chosen.**
+- **GitHub MCP server:** very active, but it needs a GitHub token, and it would let the agent read this
+  repository, which contains the fault controller. The agent could then read the answers. Rejected.
+- **Postgres MCP Pro:** popular, but it needs a database password and read access to the financial tables, and
+  its last release is 19 months old. Our `get_db_activity` already covers what the agent needs. Rejected.
+- **Grafana Loki MCP:** archived (no longer maintained) and has no licence. Rejected.
+
+How it runs: as compose service `prometheus-mcp` on `127.0.0.1:8011`, locked down. The image is pinned by its
+digest (a fingerprint, so an update upstream cannot change what we run). It gets no secrets and no volumes, and
+it has a read-only filesystem and no Linux capabilities, so even a compromised server could not write anything.
+
+One trade-off to understand: this server accepts any PromQL query, which our own `query_promql` deliberately
+does not. Queries are still read-only; the only risk is an expensive query, which the 8-second timeout bounds.
+The harness (Phase 6) gives it to the investigation agent only, and Phase 7 can measure whether it helps.
+
+What you can check: `docker ps` shows `incidentpilot-prometheus-mcp-1` healthy, and
+`.\tasks.ps1 mcp-check` includes tests that inspect the running container for each of the lock-down settings.
+

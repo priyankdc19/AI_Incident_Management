@@ -224,6 +224,32 @@ services:
       start_period: 10s
     mem_limit: 192m
 
+  # Third-party MCP server (decision 42): pab1it0/prometheus-mcp-server 1.6.2, pinned by digest. Read-only by
+  # construction (GET /api/v1 only), no secrets, read-only filesystem, no Linux capabilities, localhost only.
+  prometheus-mcp:
+    image: ghcr.io/pab1it0/prometheus-mcp-server@sha256:3c3921301229618d0b00a46a06e3b0c25745b31855f16919cf7b4fa040d47ec6
+    restart: unless-stopped
+    environment:
+      PROMETHEUS_URL: http://prometheus:9090
+      PROMETHEUS_MCP_SERVER_TRANSPORT: http
+      PROMETHEUS_MCP_BIND_HOST: 0.0.0.0
+      PROMETHEUS_MCP_BIND_PORT: "8011"
+      PROMETHEUS_REQUEST_TIMEOUT: "8"
+      PROMETHEUS_DISABLE_LINKS: "true"
+    ports:
+      - "127.0.0.1:8011:8011"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      prometheus:
+        condition: service_started
+    mem_limit: 128m
+
   prometheus:
     image: prom/prometheus:v3.5.0
     restart: unless-stopped
