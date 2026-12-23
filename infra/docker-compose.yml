@@ -192,6 +192,38 @@ services:
       start_period: 10s
     mem_limit: 192m
 
+  # IncidentPilot's tools (Phase 4): four MCP servers over streamable HTTP on one port. Reads go to
+  # Prometheus, Loki, the demo admin API and the database through the read-only role. No Docker socket.
+  mcp-servers:
+    image: incidentpilot/mcp-servers:dev
+    build:
+      context: ..
+      dockerfile: services/mcp_servers/Dockerfile
+    restart: unless-stopped
+    environment:
+      MCP_SOURCE: live
+      MCP_HOST: 0.0.0.0
+      PROMETHEUS_URL: http://prometheus:9090
+      LOKI_URL: http://loki:3100
+      DEMO_ADMIN_URL: http://demo-api:8001
+      DEMO_ADMIN_API_KEY: ${DEMO_ADMIN_API_KEY:?set DEMO_ADMIN_API_KEY in .env}
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      INCIDENTPILOT_DB_USER: ${INCIDENTPILOT_DB_USER:-incidentpilot_app}
+      INCIDENTPILOT_DB_PASSWORD: ${INCIDENTPILOT_DB_PASSWORD:?set INCIDENTPILOT_DB_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:8010:8010"
+    depends_on:
+      fault-setup:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8010), 3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    mem_limit: 192m
+
   prometheus:
     image: prom/prometheus:v3.5.0
     restart: unless-stopped

@@ -1,7 +1,7 @@
 # STATUS — IncidentPilot AI
 
 **Current phase:** Phase 4 — MCP servers + Agentic RAG
-**Next task:** Phase 4 — MCP servers + Agentic RAG, first task (`docs/prompts/PHASE_04_MCP_RAG.md`). Start the stack (Docker Desktop, then compose) and Qdrant, which was stopped during the campaign.
+**Next task:** Phase 4 task 4.2 — review and connect one third-party MCP server read-only (`docs/prompts/PHASE_04_MCP_RAG.md`).
 **Blockers:** none.
 
 Detailed per-task checklists and success criteria live at the bottom of each `docs/prompts/PHASE_*.md` file.
@@ -24,7 +24,7 @@ Estimates for Phases 2–9 were revised on 2026-12-18 (see log); the phase files
 - [x] **Phase 1 — Demo financial app** (estimated 4–5 days, took about 6 hours) · `PHASE_01_DEMO_APP.md` — tasks 1.1–1.4 done — success criteria met
 - [x] **Phase 2 — Fault injection controller** (estimated 1 day, took about 1.5 days) · `PHASE_02_FAULT_INJECTION.md` — tasks 2.1–2.3 done — success criteria met
 - [x] **Phase 3 — Fault campaign + datasets** (1 day + about 20 h of machine time over 2–3 nights; the pilot measured about 38 h) · `PHASE_03_DATASETS.md` — done 2026-12-23; dataset release `dataset-v1`
-- [ ] **Phase 4 — MCP servers + Agentic RAG** (1 day) · `PHASE_04_MCP_RAG.md`
+- [ ] **Phase 4 — MCP servers + Agentic RAG** (1 day) · `PHASE_04_MCP_RAG.md` — 4.0 and 4.1 done
 - [ ] **Phase 5 — LangGraph agents + memory** (1–2 days; prompt tuning) · `PHASE_05_AGENTS_MEMORY.md`
 - [ ] **Phase 6 — Harness + human-in-the-loop** (1 day) · `PHASE_06_HARNESS_HITL.md`
 - [ ] **Phase 7 — Evaluation + Langfuse** (1–2 days + evaluation run time) · `PHASE_07_EVALUATION.md`
@@ -61,3 +61,4 @@ Estimates for Phases 2–9 were revised on 2026-12-18 (see log); the phase files
 - 2026-12-23 — 3.4b in progress: history-report generator `incident_datasets.history_reports` (evidence digest built in code, code checks for invented numbers and quotes, staged-incident words and recording ids; one retry). Model compared on the 10 pilot runs with a blind grader (`datasets/reports/history_generator_comparison.md`): pinned `mistralai/mistral-5-flash-20261217`, reasoning medium, prompt `history-report-v2` (decision 40). v2 pilot: 10/10 accepted first try, $0.013. Waiting on owner review; the comparison used up the workspace's $1.00 daily OpenRouter budget.
 - 2026-12-23 — 3.4b done: owner reviewed the 10 pilot reports; all 77 history reports generated (0 rejected, 72 on the first draft, 27 with a wrong first hypothesis, $0.111 in total, one dropped connection resumed; a single retry on transport errors added). Release packaging `incident_datasets.package` (four reproducible zips plus `manifests/release_sha256.txt`, `--verify`).
 - 2026-12-23 — 3.4c done, Phase 3 closed: GitHub release `dataset-v1` (bundles.zip 1.41 GB, labels.zip, history_reports.zip, campaign.zip, SHA256SUMS.txt); GitHub's asset digests match `datasets/manifests/release_sha256.txt`. All success criteria met: pilot validated and reviewed, validity check passes on dev, 234 runs recorded with 0% discarded, test split frozen, 77 history reports generated, `.\tasks.ps1 check` passes (300 tests).
+- 2026-12-23 — 4.0 and 4.1 done: four MCP servers (metrics, logs, platform, remediation) in one streamable-HTTP process on 127.0.0.1:8010 (decision 41), compose service `mcp-servers` (about 70 MB), live and replay sources, PromQL allowlist, system text only in `untrusted_text` fields, `execute_action` refuses every call until Phase 6. 32 tests through a real MCP client on a synthetic bundle (negatives, planted instructions); `.\tasks.ps1 mcp-check` calls every tool over HTTP against the stack and shows replay equals live on captured data. The read-only role got `SELECT` on `change_events` and `pg_read_all_stats`.

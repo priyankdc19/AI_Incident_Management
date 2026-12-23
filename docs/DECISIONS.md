@@ -273,3 +273,18 @@ Each entry: date · decision · why · alternatives considered.
     per report; the 4 graded before the daily budget ran out scored 4.0 / 3.0 / 4.0. Alternatives: high
     effort (twice the cost for +0.3 faithfulness), larger models (more expensive and not better here), Gemini
     (not reachable with this key during the test). Full tables: `datasets/reports/history_generator_comparison.md`.
+41. **2026-12-23 · MCP transport: streamable HTTP, four servers in one process on port 8010.** The servers are
+    mounted at `/metrics/mcp`, `/logs/mcp`, `/platform/mcp` and `/remediation/mcp` in one Starlette app and one
+    compose service (`mcp-servers`, 192 MB limit, about 70 MB used, published on 127.0.0.1 only). HTTP lets the
+    agent container reach them over the compose network and lets tests use the SDK's real client; one process
+    keeps RAM low. Built with the official MCP Python SDK 2.4, where FastMCP is now called `MCPServer`
+    (`mcp.server.mcpserver`); decision 15 still holds. Tool logic is a function of a source interface (live:
+    Prometheus, Loki, the demo admin API's read endpoint, Postgres through the read-only `incidentpilot_app` role,
+    which gets `SELECT` on `change_events` and `pg_read_all_stats`; replay: one Phase 3 bundle), so the
+    equality test compares tool outputs on captured live data. Free PromQL is never accepted: `query_promql`
+    takes a recorded query id, and label filters (validated names and values) are applied to the returned series,
+    never put into a query. Until Phase 6 `execute_action` validates against the catalog and refuses every
+    call; the server has no admin or restart client yet. Every call logs server, tool, source, outcome and
+    time. Tests needing the stack are marked `stack` (`.\tasks.ps1 mcp-check`, out of `check`).
+    Alternatives: stdio (each client starts its own server process, no shared service), one container per
+    server (four times the base memory).

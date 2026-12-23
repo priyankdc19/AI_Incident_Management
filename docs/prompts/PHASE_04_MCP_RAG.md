@@ -86,16 +86,16 @@
 - RAG returns cited, relevant documents; recall@5 reported; only history-split reports in Qdrant.
 
 ## Checklist
-- [ ] Read AGENTS.md, MASTER_PROMPT.md, STATUS.md; confirm Phase 3 is closed
-- [ ] 4.0 Transport choice (stdio vs HTTP) recorded in DECISIONS.md
-- [ ] 4.1 Metrics MCP server + integration test
-- [ ] 4.1b Logs MCP server + integration test
-- [ ] 4.1c Platform MCP server (`get_recent_changes`, `get_service_config`, `get_db_activity`) + test
-- [ ] 4.1d Remediation MCP server (refuses without approval token; admin API and `/ops/restart` only) + test
-- [ ] 4.1f Live/replay source interface; replay equals live (test passes)
-- [ ] 4.1g `get_endpoint_breakdown` and `get_dependency_health` in the metrics server
-- [ ] 4.1e PromQL allowlist with negative tests
-- [ ] 4.1h Free text returned only in typed untrusted fields; planted-instruction test passes
+- [x] Read AGENTS.md, MASTER_PROMPT.md, STATUS.md; confirm Phase 3 is closed
+- [x] 4.0 Transport choice (stdio vs HTTP) recorded in DECISIONS.md
+- [x] 4.1 Metrics MCP server + integration test
+- [x] 4.1b Logs MCP server + integration test
+- [x] 4.1c Platform MCP server (`get_recent_changes`, `get_service_config`, `get_db_activity`) + test
+- [x] 4.1d Remediation MCP server (refuses without approval token; admin API and `/ops/restart` only) + test
+- [x] 4.1f Live/replay source interface; replay equals live (test passes)
+- [x] 4.1g `get_endpoint_breakdown` and `get_dependency_health` in the metrics server
+- [x] 4.1e PromQL allowlist with negative tests
+- [x] 4.1h Free text returned only in typed untrusted fields; planted-instruction test passes
 - [ ] 4.2 Third-party MCP server reviewed, connected read-only, decision recorded
 - [ ] 4.3 6 symptom runbooks drafted, leak-reviewed, tool-checked, owner-read; Qdrant collection with metadata
 - [ ] 4.3b Query rewriting, filtering, iterative retrieval, citations

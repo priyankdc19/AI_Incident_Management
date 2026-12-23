@@ -196,13 +196,19 @@ def setup_database(settings: Settings) -> None:
 
 
 def _setup_demo_role(settings: Settings) -> None:
-    """The non-superuser demo database login: it may read and lock account rows, nothing else."""
+    """Demo database grants: the reporting login may read and lock account rows; IncidentPilot's
+    role may read change events and session activity. Nothing else."""
     user = settings.reporting_db_user
     engine = create_engine(settings.admin_url(settings.demo_db_name), isolation_level="AUTOCOMMIT")
     with engine.connect() as conn:
         _ensure_role(conn, user, settings.reporting_db_password.get_secret_value())
         _ddl(conn, "GRANT CONNECT ON DATABASE {} TO {}", settings.demo_db_name, user)
         _ddl(conn, "GRANT SELECT, UPDATE ON accounts TO {}", user)
+        # IncidentPilot's platform MCP server: change history and session activity, read only.
+        incidentpilot = settings.incidentpilot_db_user
+        _ddl(conn, "GRANT CONNECT ON DATABASE {} TO {}", settings.demo_db_name, incidentpilot)
+        _ddl(conn, "GRANT SELECT ON change_events TO {}", incidentpilot)
+        _ddl(conn, "GRANT pg_read_all_stats TO {}", incidentpilot)
     engine.dispose()
 
 
