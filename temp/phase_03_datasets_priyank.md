@@ -365,9 +365,95 @@ minutes per run. Five interruptions, none lost data:
 checksum for each file of the 58 test bundles and their labels (580 lines). `freeze --verify` recomputes
 them; any change to the test data later would show up as a mismatch.
 
+## B5. Task 3.4b: history reports (pilot done, owner review next)
+
+### What a history report is
+
+A **postmortem** is the short write-up a team makes after an incident: what happened, when, what the
+evidence showed, the cause, the fix and how to prevent it. Real companies keep hundreds of these, and an
+on-call engineer searches them ("has this happened before?"). Our agent will do the same in Phase 4: Qdrant
+holds one postmortem for each of the 77 **history** runs, and the agent's knowledge search finds similar
+past incidents. Dev, validation and test runs never get a report, so the agent cannot look up the answer
+to an incident it is scored on.
+
+### How they are made
+
+1. **Evidence digest (code, no AI):** `incident_datasets.history_reports` turns one bundle into about 9,000
+   characters of plain facts: the alert, the changes in the hour before, the config, the database indexes,
+   each metric's value in the 5 minutes before versus during the incident, the most frequent warning and
+   error log messages with counts, and database session summaries. It adds the confirmed cause and fix from
+   the label (allowed here: history runs are never scored).
+2. **The model writes the report:** `mistralai/mistral-5-flash-20261217` at medium reasoning effort, prompt
+   `history-report-v2` (decision 40). Mistral is a different model family from the agent's GPT model, so
+   the agent does not just recognise its own writing style.
+3. **Code checks the report:** every number and every quoted text must appear in the digest, so the model
+   cannot invent data. Words like "injected", "simulated" or "test run", the fault names and the recording's
+   ids are rejected. A rejected report is sent back once with the problems listed.
+4. **About a quarter** of reports describe a wrong first guess that the team ruled out, as real postmortems
+   do. Which ones is fixed by the bundle id, not chosen at random each time.
+
+### Choosing the model (2026-12-23)
+
+Five models wrote the same 10 reports; a Claude Sonnet model graded each one blind (1-5) on **faithful**
+(every claim is in the evidence), **reasoning** (the evidence explains the cause) and **useful** (an on-call
+engineer would learn from it). The code checks count too: "first try" means no invented number or quote.
+
+| Model (reasoning effort) | Accepted | First try | Cost / report | Time / report | Faithful | Reasoning | Useful |
+|---|---|---|---|---|---|---|---|
+| Mistral 5 Flash (medium) | 10/10 | 10/10 | $0.0012 | 17 s | 4.2 | 3.1 | 3.4 |
+| DeepSeek V4.1 Flash (medium) | 10/10 | 8/10 | $0.0014 | 16 s | 3.4 | 3.1 | 3.4 |
+| DeepSeek V4.1 Flash (high) | 10/10 | 9/10 | $0.0026 | 22 s | 3.7 | 3.1 | 3.4 |
+| MiniMax M3.1 Flash (medium) | 6/10 | 4/10 | $0.0016 | 9 s | 2.8 | 3.2 | 3.3 |
+| DeepSeek V4 Pro (medium) | 7/10 | 7/10 | $0.0191 | 33 s | 3.1 | 2.9 | 3.0 |
+
+- **Reasoning effort** is how long the model "thinks" before writing. High doubled the cost and added 40% to
+  the time for a small gain, so medium it is.
+- **Bigger is not better here:** DeepSeek Pro cost 14 times as much and scored lower.
+- **The prompt mattered more than the model:** every model scored about 3 on reasoning. The grader said the
+  reports invented times for the team's checks and restated the cause instead of explaining it. Prompt v2
+  fixes both: times only from the evidence, and "explain the mechanism with the metrics that changed most".
+
+**v2 pilot (the one to review):** 10/10 accepted on the first try, $0.013 in total (about $0.0013 and 19 s
+per report). The traffic-burst report now cites the transactions endpoint jumping from 42.9 to 247
+requests/s, which v1 missed. Only 4 were graded before the OpenRouter workspace's daily budget ($1.00) ran
+out; they scored 4.0 / 3.0 / 4.0.
+
+The whole comparison cost about $1, most of it the grading.
+
+### How to review (about 20 minutes)
+
+Open `datasets/output/history_reports/pilot_review.md` (in VS Code: Ctrl+Shift+V for the preview). For
+each report, check:
+
+1. **Does it read like a real postmortem?** A new team member should understand what broke and why.
+2. **Is the root cause the right one for the alert?** For example, the "missing index" report should talk
+   about slow transaction reads, not about the FX provider.
+3. **Is the story believable?** The timeline is in time order; the evidence points to the cause; the
+   prevention items are sensible.
+4. **Does anything say the incident was made on purpose?** It should not ("injected", "test", "simulated",
+   "fault controller").
+5. **The wrong-first-guess reports** (marked `wrong first hypothesis: True`): is the wrong guess
+   plausible, and does the report say what ruled it out?
+
+You do not need to check numbers: the code already checked that every number is copied from the bundle.
+If a report reads badly, say which one and why; I change the prompt (new prompt version) and re-run the
+pilot before the bulk run.
+
+### Where we stopped (2026-12-23, 03:30)
+
+- Pilot reports written with the pinned model (v2); **your review is next** (guide above).
+- Full comparison tables: `datasets/reports/history_generator_comparison.md`.
+- Everything is shut down: Docker containers stopped, Docker Desktop closed, no background jobs. To resume,
+  start Docker Desktop; the stack is needed only for `.\tasks.ps1 check` (Postgres) and not for the reports.
+- The OpenRouter workspace has a **$1.00 daily budget** (resets 05:30 your time). The 67 remaining reports
+  need about $0.09, well within it.
+- Not committed yet: the generator, its tests, decision 40, DATASETS.md, the comparison report, STATUS and
+  this file.
+
 ### Still to do in 3.4
 
-1. **History reports (3.4b):** an OpenRouter model (a different family from the agent's, pinned model id and
+1. **History reports (3.4b):** pilot done (B5); after your review, the other 67.
+   Original plan: an OpenRouter model (a different family from the agent's, pinned model id and
    prompt, decision 17) writes a postmortem for each of the 77 history runs. First a 10-report trial with
    the cost measured and reviewed. Needs internet and a small spend.
 2. **Publish (3.4c)** the bundles, labels and plan as GitHub release assets with checksums (asks first).

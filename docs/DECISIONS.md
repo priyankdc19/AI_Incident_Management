@@ -256,3 +256,20 @@ Each entry: date · decision · why · alternatives considered.
     history split, is scored leave-one-out and is informative only. Alternatives: in-sample on dev
     (memorises), leave-one-out on dev (biased against majority), a hand-written change-to-cause rule
     (our own judgement would set the baseline's score).
+40. **2026-12-23 · History-report generator pinned: `mistralai/mistral-5-flash-20261217`, reasoning effort
+    medium, prompt `history-report-v2`.** Mistral is a different family from the agent's OpenAI model and the
+    local Qwen fallback. The model sees an evidence digest built in code from the bundle (alert, changes in the
+    hour before, config, indexes, metric summaries against the 5-minute quiet period, top warning and error log
+    messages with counts, database session summaries) plus the label's cause and fix, never the raw bundle. A
+    report is rejected and sent back once if it uses a number or quote not in the digest, a word saying the
+    incident was staged, or a recording identifier. Chosen by a comparison on the 10 pilot runs, graded blind
+    1-5 by `anthropic/claude-sonnet-5.6` (faithful / reasoning / useful), prompt v1:
+    Mistral 5 Flash medium 10/10 accepted first try, $0.0012 and 17 s per report, 4.2 / 3.1 / 3.4;
+    DeepSeek V4.1 Flash medium 8/10 first try, $0.0014, 16 s, 3.4 / 3.1 / 3.4; the same at high effort 9/10,
+    $0.0026, 22 s, 3.7 / 3.1 / 3.4; MiniMax M3.1 Flash 6/10 accepted, 9 s, 2.8 / 3.2 / 3.3; DeepSeek V4 Pro
+    7/10 accepted, $0.019, 33 s, 3.1 / 2.9 / 3.0. The grader's notes (invented times for team checks, causes
+    restated rather than explained) led to v2: times only from the evidence, explain the mechanism with the
+    metrics that changed most, no time for the wrong first guess. v2 pilot: 10/10 first try, $0.0013 and 19 s
+    per report; the 4 graded before the daily budget ran out scored 4.0 / 3.0 / 4.0. Alternatives: high
+    effort (twice the cost for +0.3 faithfulness), larger models (more expensive and not better here), Gemini
+    (not reachable with this key during the test). Full tables: `datasets/reports/history_generator_comparison.md`.

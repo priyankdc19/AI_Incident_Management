@@ -275,6 +275,10 @@ MCP server, the datasets and the fault controller import it (decision 33).
   - It must be an OpenRouter model from a different family than the agent's model.
   - The model id and the prompt version are pinned and stored with every report.
   - A 10-report pilot with its measured cost runs before the bulk generation, and the owner reviews it.
+  - Pinned: `mistralai/mistral-5-flash-20261217`, reasoning effort medium, prompt `history-report-v2`
+    (decision 40). The generator is
+    `uv run python -m incident_datasets.history_reports pilot|all`; it writes `output/history_reports/<bundle_id>.json`
+    and a readable `<kind>_review.md`.
 - **Never for evaluation splits:** dev, validation and test bundles never go to a generator model, and no report is
   made from them.
 - **Stored outputs:** generated reports are kept and published with the bundles, so evaluation never calls a
