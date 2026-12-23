@@ -365,7 +365,7 @@ minutes per run. Five interruptions, none lost data:
 checksum for each file of the 58 test bundles and their labels (580 lines). `freeze --verify` recomputes
 them; any change to the test data later would show up as a mismatch.
 
-## B5. Task 3.4b: history reports (pilot done, owner review next)
+## B5. Task 3.4b: history reports (done)
 
 ### What a history report is
 
@@ -439,23 +439,32 @@ You do not need to check numbers: the code already checked that every number is 
 If a report reads badly, say which one and why; I change the prompt (new prompt version) and re-run the
 pilot before the bulk run.
 
-### Where we stopped (2026-12-23, 03:30)
+### Result (2026-12-23 evening)
 
-- Pilot reports written with the pinned model (v2); **your review is next** (guide above).
-- Full comparison tables: `datasets/reports/history_generator_comparison.md`.
-- Everything is shut down: Docker containers stopped, Docker Desktop closed, no background jobs. To resume,
-  start Docker Desktop; the stack is needed only for `.\tasks.ps1 check` (Postgres) and not for the reports.
-- The OpenRouter workspace has a **$1.00 daily budget** (resets 05:30 your time). The 67 remaining reports
-  need about $0.09, well within it.
-- Not committed yet: the generator, its tests, decision 40, DATASETS.md, the comparison report, STATUS and
-  this file.
+You reviewed the 10 pilot reports; the other 67 were generated with the same settings. 77 of 77 written,
+0 rejected (72 passed on the first draft, 5 after the one retry), 7 per fault, $0.11 in total. The
+connection to OpenRouter dropped once after 52 reports; the run was resumed and now retries once on a
+dropped connection. All 77 are readable in `datasets/output/history_reports/all_review.md`.
+
+## B6. Task 3.4c: publishing the data
+
+The recordings are 1.5 GB, too large for git, so they go to a **GitHub release**: a page on the repository
+where large files ("assets") can be attached and downloaded. `incident_datasets.package` makes four zips:
+
+| Zip | Contents |
+|---|---|
+| `bundles.zip` | the 234 recordings (what the agent sees) |
+| `labels.zip` | the answers and the plan, separate so runtime services never load them by accident |
+| `history_reports.zip` | the 77 postmortems for the knowledge base |
+| `campaign.zip` | every attempt of the campaign |
+
+Each zip's SHA-256 checksum (a fingerprint of its exact bytes) is committed in
+`datasets/manifests/release_sha256.txt`. The zips are built reproducibly (same order, fixed timestamps), so
+anyone can rebuild them and get the same fingerprints, and `package --verify` checks downloaded copies.
 
 ### Still to do in 3.4
 
-1. **History reports (3.4b):** pilot done (B5); after your review, the other 67.
-   Original plan: an OpenRouter model (a different family from the agent's, pinned model id and
-   prompt, decision 17) writes a postmortem for each of the 77 history runs. First a 10-report trial with
-   the cost measured and reviewed. Needs internet and a small spend.
+1. **History reports (3.4b):** done (B5).
 2. **Publish (3.4c)** the bundles, labels and plan as GitHub release assets with checksums (asks first).
 
 ---

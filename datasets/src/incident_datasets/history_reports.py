@@ -320,18 +320,20 @@ def problems(report: Postmortem, digest: str, label: Label) -> list[str]:
 def _ask(
     client: httpx.Client, messages: list[dict[str, str]], model: str, effort: str
 ) -> tuple[str, Usage]:
-    response = client.post(
-        "/chat/completions",
-        json={
-            "model": model,
-            "reasoning": {"effort": effort},
-            "messages": messages,
-            "temperature": 0.3,
-            "seed": 7,
-            "response_format": {"type": "json_object"},
-            "usage": {"include": True},
-        },
-    )
+    request = {
+        "model": model,
+        "reasoning": {"effort": effort},
+        "messages": messages,
+        "temperature": 0.3,
+        "seed": 7,
+        "response_format": {"type": "json_object"},
+        "usage": {"include": True},
+    }
+    try:
+        response = client.post("/chat/completions", json=request)
+    except httpx.TransportError:
+        # A dropped connection mid-answer: ask once more (it only costs the repeated request).
+        response = client.post("/chat/completions", json=request)
     response.raise_for_status()
     body = response.json()
     usage = body["usage"]

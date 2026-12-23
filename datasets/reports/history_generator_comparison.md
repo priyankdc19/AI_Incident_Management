@@ -205,12 +205,27 @@ asking for an investigation story, and the second is minor, so v2 was accepted.
 Every report stores the model, effort, prompt version, number of attempts, the problems in rejected drafts,
 the time taken and the token usage and cost. Anyone can see exactly how each report was produced.
 
-**Next:** the owner reviews the 10 pilot reports (`datasets/output/history_reports/pilot_review.md`), then the
-other 67 are generated with the same settings.
+The owner then reviewed the 10 pilot reports and the other 67 were generated with the same settings
+(section 6).
 
 ---
 
-## 6. Limitations
+## 6. The bulk run (2026-12-23)
+
+The owner reviewed the 10 pilot reports and approved them. The other 67 were then generated with the same
+pinned settings.
+
+- **77 of 77 written, 0 rejected.** 72 passed the evidence checks on the first draft; 5 needed the one
+  retry. Every report records the same model, effort and prompt version.
+- **Coverage:** 7 reports for each of the 11 faults in the history split. The held-out fault
+  (`lock_contention`) has none, by design.
+- **Wrong first hypothesis:** 27 of 77 (35%). The fixed hash selects a little more than the planned quarter
+  on this set of bundle ids.
+- **Cost:** $0.111 for all 77 reports.
+- **One interruption:** the connection to OpenRouter dropped mid-answer after 52 reports. The run was
+  resumed (finished reports are skipped), and a single retry on a dropped connection was added.
+
+## 7. Limitations
 
 - **Small sample.** 10 reports per model, and only 4 graded reports for v2. The differences in grades
   between Mistral and DeepSeek Flash (4.2 against 3.4 faithfulness) are meaningful in direction but not
@@ -221,7 +236,7 @@ other 67 are generated with the same settings.
 - **Budget limit.** The OpenRouter workspace has a $1.00 daily budget. The comparison used it up: about $0.20
   for generating reports and about $0.70 for grading.
 
-## 7. Reproducing it
+## 8. Reproducing it
 
 - Generator: `uv run python -m incident_datasets.history_reports pilot` (the 10 pilot reports) or `all`.
 - Checks: `problems()` and `evidence()` in `datasets/src/incident_datasets/history_reports.py`, with tests in

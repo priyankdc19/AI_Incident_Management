@@ -14,7 +14,7 @@ services/catalog/src/incident_catalog/
   actions.py              the action catalog (single source; section 7)
   queries.py              the recorded PromQL query set (task 3.2; section 3.2)
 datasets/                 package: campaign runner, bundle writer, splitter, validators, baselines, reports
-  manifests/              committed: splits.json, test_sha256.txt, campaign_summary.json
+  manifests/              committed: splits.json, test_sha256.txt, release_sha256.txt
   reports/                committed: quality_report.md
   output/                 git-ignored; published as release assets (section 9)
     bundles/<bundle_id>/  one directory per accepted run (section 3)
@@ -288,6 +288,8 @@ MCP server, the datasets and the fault controller import it (decision 33).
 
 - **What is published:** bundles, labels, the plan, history reports and `campaign.jsonl` go to a GitHub release
   as separate zip files, each with a SHA-256 checksum. The repository keeps only manifests and reports.
+  `uv run python -m incident_datasets.package` builds them reproducibly in `output/release/` (sorted entries,
+  fixed timestamps) and writes `manifests/release_sha256.txt`; `--verify` checks downloaded zips against it.
 - **Reproducing an evaluation:** a fresh clone downloads the release assets and checks the checksums, then the
   evaluation runner can reproduce an evaluation without re-recording.
 - **Public labels:** the labels are public as well. They are kept in their own zip, which runtime services never
