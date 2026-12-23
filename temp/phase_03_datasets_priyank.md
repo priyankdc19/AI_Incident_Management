@@ -462,10 +462,20 @@ Each zip's SHA-256 checksum (a fingerprint of its exact bytes) is committed in
 `datasets/manifests/release_sha256.txt`. The zips are built reproducibly (same order, fixed timestamps), so
 anyone can rebuild them and get the same fingerprints, and `package --verify` checks downloaded copies.
 
-### Still to do in 3.4
+### Published (2026-12-23, 19:25)
 
-1. **History reports (3.4b):** done (B5).
-2. **Publish (3.4c)** the bundles, labels and plan as GitHub release assets with checksums (asks first).
+Release **`dataset-v1`**: https://github.com/priyankdc19/AI_Incident_Management/releases/tag/dataset-v1
+
+GitHub computes its own SHA-256 for every uploaded file; all four zips match
+`datasets/manifests/release_sha256.txt`, so the files online are exactly the ones built here. The first
+attempt failed because GitHub wants a full commit id or a branch as the release target, not a short id;
+the retry used `main`.
+
+## Phase 3 closed
+
+Every success criterion is met: the pilot passed all validators and you reviewed bundles; the validity check
+passes on dev; 234 runs recorded (0% discarded); the test split is frozen with checksums; 77 history reports
+generated and reviewed; STATUS updated; `.\tasks.ps1 check` passes (300 tests).
 
 ---
 
