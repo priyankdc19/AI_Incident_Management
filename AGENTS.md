@@ -53,7 +53,7 @@ real, deliberately injected failures in a small demo financial application.
 - **IMPORTANT:** do not start the next phase until every success criterion of the current phase is met.
 - One bounded task per prompt. Use `uv` only (never `pip install`). Do not add a framework without a `docs/DECISIONS.md` entry.
 - After each task: tick its box in the phase file's checklist and in `STATUS.md`, add a one-line log entry,
-  and record architectural choices in `docs/DECISIONS.md`.
+  record architectural choices in `docs/DECISIONS.md`, and update the phase's Mermaid diagrams in `docs/diagrams/`.
 
 ## Context map — open a file only when its trigger applies
 | Read this | When |
@@ -67,6 +67,7 @@ real, deliberately injected failures in a small demo financial application.
 | `docs/DATASETS.md` (Phase 3+) | Touching dataset schemas, labels, splits or evaluation data |
 | `docs/FAULTS.md` (Phase 2+) | Touching fault injection or remediation actions |
 | `docs/runbooks/*.md` (Phase 4+) | Writing RAG content or remediation logic |
+| `docs/diagrams/<NN>_*.md` | Updating the active phase's flowcharts after a task (read only that phase's file) |
 | Source code | Find it with filename/symbol search first; open only the files the task touches |
 | Official framework docs (web) | Only when an API detail must be verified |
 

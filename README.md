@@ -37,5 +37,5 @@ Fault controller (local only, `X-API-Key`): http://127.0.0.1:8002/docs, for exam
 `POST /noise/start` and `POST /noise/stop` (background change events and warnings).
 
 ## Docs
-- [Spec](docs/SPEC.md) · [Architecture](docs/ARCHITECTURE.md) · [Tech stack](docs/TECH_STACK.md) · [Decisions](docs/DECISIONS.md)
+- [Diagrams (flowcharts for every phase)](docs/diagrams/README.md) · [Spec](docs/SPEC.md) · [Architecture](docs/ARCHITECTURE.md) · [Tech stack](docs/TECH_STACK.md) · [Decisions](docs/DECISIONS.md)
 - [Coding standards](docs/CODING_STANDARDS.md) · [Phase plans](docs/prompts/) · [Agent instructions](AGENTS.md)

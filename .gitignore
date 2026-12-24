@@ -30,3 +30,6 @@ Thumbs.db
 
 # Generated type stubs
 typings/
+
+# Playwright MCP screenshots and logs
+.playwright-mcp/
