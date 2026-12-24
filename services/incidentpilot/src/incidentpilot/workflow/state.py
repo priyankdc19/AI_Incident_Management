@@ -1,0 +1,144 @@
+"""The incident workflow's typed state: one object passed between nodes, checkpointed after each.
+
+Lists that several nodes add to (evidence, timeline) use a reducer: a node returns only new items.
+"""
+
+import operator
+from datetime import UTC, datetime
+from typing import Annotated, Any, Literal
+
+from incident_catalog import ACTIONS, ActionKind, Proposal
+from pydantic import BaseModel, Field
+
+from incidentpilot.knowledge.retrieve import Hit, Knowledge, Usage
+
+Severity = Literal["sev1", "sev2", "sev3", "sev4"]
+Signal = Literal["availability", "errors", "latency", "backlog", "data"]
+Outcome = Literal["resolved", "closed_no_action", "escalated"]
+Source = Literal["live", "replay"]
+
+
+class Alert(BaseModel):
+    """The alert that opened the incident, from the Alertmanager webhook."""
+
+    name: str
+    service: str
+    signal: str
+    summary: str
+    starts_at: str
+    fingerprint: str
+
+    @classmethod
+    def from_webhook(cls, payload: dict[str, Any]) -> "Alert":
+        """The first firing alert of a webhook payload."""
+        alert = next(a for a in payload["alerts"] if a["status"] == "firing")
+        labels, annotations = alert["labels"], alert.get("annotations", {})
+        return cls(
+            name=labels["alertname"],
+            service=labels.get("service", ""),
+            signal=labels.get("signal", ""),
+            summary=annotations.get("summary", ""),
+            starts_at=alert["startsAt"],
+            fingerprint=alert["fingerprint"],
+        )
+
+
+class Triage(BaseModel):
+    severity: Severity
+    signal: Signal
+    summary: str
+
+
+class Evidence(BaseModel):
+    """One tool result. Later steps see `id` and `summary` only (decision 43)."""
+
+    id: str
+    tool: str
+    summary: str
+    data: dict[str, Any] = Field(default_factory=dict)
+
+
+class Fact(BaseModel):
+    statement: str
+    evidence_ids: list[str] = Field(min_length=1)
+
+
+class RuledOut(BaseModel):
+    cause: str
+    reason: str
+    evidence_ids: list[str] = Field(min_length=1)
+
+
+class Diagnosis(BaseModel):
+    """Facts (cited) and hypotheses are separate; at least one alternative must be ruled out."""
+
+    root_cause: str
+    confidence: float = Field(ge=0.0, le=1.0)
+    confirmed_facts: list[Fact] = Field(min_length=1)
+    hypotheses: list[str] = Field(default_factory=list)
+    ruled_out: list[RuledOut] = Field(min_length=1)
+    citations: list[str] = Field(default_factory=list)
+    enough_evidence: bool
+    next_checks: list[str] = Field(default_factory=list)
+
+
+class RemediationProposal(Proposal):
+    """A catalog action (validated by `Proposal`) with its risk and expected effect."""
+
+    risk: Literal["low", "medium", "high"]
+    expected_effect: str
+    version: int = 1
+
+    @property
+    def kind(self) -> ActionKind:
+        return ACTIONS[self.action].kind
+
+
+class Verification(BaseModel):
+    recovered: bool
+    summary: str
+    evidence_ids: list[str] = Field(default_factory=list)
+
+
+class TimelineEvent(BaseModel):
+    at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    node: str
+    seconds: float = 0.0
+    note: str = ""
+
+
+class IncidentState(BaseModel):
+    incident_id: str
+    source: Source
+    bundle_id: str | None = None
+    alert: Alert
+    triage: Triage | None = None
+    evidence: Annotated[list[Evidence], operator.add] = Field(default_factory=list)
+    investigation_rounds: int = 0
+    knowledge: Knowledge | None = None
+    diagnosis: Diagnosis | None = None
+    proposal: RemediationProposal | None = None
+    approval_status: str | None = None
+    verification: Verification | None = None
+    escalation_reason: str | None = None
+    outcome: Outcome | None = None
+    report: str | None = None
+    timeline: Annotated[list[TimelineEvent], operator.add] = Field(default_factory=list)
+
+
+# Every class a checkpoint may contain; the checkpointer refuses to rebuild anything else.
+STATE_TYPES: tuple[type[BaseModel], ...] = (
+    IncidentState,
+    Alert,
+    Triage,
+    Evidence,
+    Fact,
+    RuledOut,
+    Diagnosis,
+    RemediationProposal,
+    Verification,
+    TimelineEvent,
+    Knowledge,
+    Hit,
+    Usage,
+)

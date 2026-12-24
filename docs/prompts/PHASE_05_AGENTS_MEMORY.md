@@ -80,8 +80,8 @@
 ## Checklist
 - [x] Read AGENTS.md, MASTER_PROMPT.md, STATUS.md; confirm Phase 4 is closed
 - [x] 5.0 LangChain adapters added; `llm.py` migrated or wrapped; DECISIONS.md updated
-- [ ] 5.1 `IncidentState` model + LangGraph graph with conditional edges
-- [ ] 5.1b Postgres checkpointer (short-term memory)
+- [x] 5.1 `IncidentState` model + LangGraph graph with conditional edges
+- [x] 5.1b Postgres checkpointer (short-term memory)
 - [ ] 5.2 Triage, investigation, knowledge, diagnosis, remediation, verification agents
 - [ ] 5.2b Versioned prompts in `services/incidentpilot/prompts/`; cache-friendly layout and compact context (decision 43); test that the fixed prefix is identical across calls
 - [ ] 5.2c Diagnosis cites existing evidence ids and lists ruled-out causes; remediation limited to the catalog incl. escalate / no-action

@@ -1,6 +1,6 @@
 # Phase 5 reading: LangGraph agents and memory
 
-Written 2026-12-24 at the start of Phase 5 and updated after each task. Current state (2026-12-24): **5.0 done.**
+Written 2026-12-24 at the start of Phase 5 and updated after each task. Current state (2026-12-24): **5.0 and 5.1 done.**
 
 The file has two halves:
 
@@ -28,6 +28,20 @@ same: you send a list of messages and get a message back, with token counts atta
 wrappers (decision 13), not LangChain's ready-made "agents", because those run their own hidden loop of tool
 calls, and the Phase 6 harness must be the one that limits and logs every step.
 
+## A3. Reducers: how several steps add to one list
+
+Normally a node's returned value replaces the old one. For lists that grow over the run (the evidence, the
+timeline) we attach a **reducer** that says "add to the list instead". So the investigation step returns only
+the new evidence it found, and LangGraph appends it. This is why a second investigation round keeps the
+evidence from the first.
+
+## A4. Why a checkpoint is a security question
+
+A checkpoint is the saved state, written to Postgres after every step. To load it back, LangGraph turns the
+stored bytes into Python objects again. By default it will rebuild any class named in the data, so someone who
+could write to those tables could make the workflow run code of their choosing. We give it a fixed list of our
+own state classes, and it refuses everything else.
+
 ---
 
 # Part B: what was built
@@ -52,3 +66,43 @@ bit-for-bit identical to one from the old direct call. So the Qdrant index built
 **One deliberate setting.** The adapters' own automatic retries are switched off. In Phase 6 the harness decides
 when to retry (at most 2, only for temporary errors) and writes every attempt to the audit log; a hidden retry
 inside the adapter would make that log wrong.
+
+## B2. Task 5.1: the incident state and the workflow graph
+
+**What exists now.** `services/incidentpilot/src/incidentpilot/workflow/`:
+
+- `state.py`: `IncidentState` and its parts: the alert as received, triage (severity and signal), evidence
+  (each item has an id and a one-line summary; later steps see only those, decision 43), the knowledge result
+  from Phase 4, the diagnosis, the proposal, the verification, the outcome and a timeline.
+- `graph.py`: the steps and the rules that connect them.
+- `checkpoint.py` and `settings.py`: saving the state in Postgres.
+
+**The route an incident takes.**
+
+```
+triage -> investigate -> retrieve_knowledge -> diagnose -+-> propose_remediation -+-> approval -> verify -> report
+              ^                                          |                        +-> verify (no_action_monitor)
+              +------ not enough evidence (max 2) -------+                        +-> escalate (escalate_to_human)
+                                                         +-> escalate (confidence below 0.6) ----------> report
+```
+
+Any step that gives up (for example, its model answer could not be read twice) also goes to `escalate`.
+
+**Why the routing is code, not the model.** The model fills in facts ("is there enough evidence?", "how sure
+am I?"), and plain Python decides what runs next. That makes every path testable without a model, keeps the
+loop bounded no matter what the model says, and means the final outcome (`resolved`, `closed_no_action`,
+`escalated`) is calculated from the verification, not claimed by an agent.
+
+**The rules the state enforces by itself.** A diagnosis with an empty `ruled_out` list is rejected; so is a fact
+that cites no evidence, and a proposal whose action is not in the catalog or has wrong parameters. These are
+checked when the object is created, before any later step can use it.
+
+**Approval is a placeholder.** It records "not requested" and nothing is executed. Phase 6 adds the real pause
+for a human decision and the execute step.
+
+**Where the saved state lives.** A new `workflow` schema in the `incidentpilot` database, owned by IncidentPilot's
+own login. That login still cannot read the ground truth (checked again on the real database).
+
+**How we know it works.** 15 tests with scripted fake agents cover every route above, the loop limit, the
+validation rules and the class allowlist. One test crashes a run in the middle on the real Postgres, then starts
+a fresh graph and connection: the run continues from the saved state, and the first three steps are not repeated.

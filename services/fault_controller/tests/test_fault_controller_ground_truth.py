@@ -53,6 +53,14 @@ def test_incidentpilot_role_is_denied(settings: Settings, store: RunStore) -> No
     engine.dispose()
 
 
+def test_incidentpilot_role_owns_the_workflow_schema(settings: Settings) -> None:
+    engine = _engine_as(settings, settings.incidentpilot_db_user, "test-incidentpilot-pw")
+    with engine.begin() as conn:
+        conn.execute(text("CREATE TABLE workflow.probe (id int)"))
+        conn.execute(text("DROP TABLE workflow.probe"))
+    engine.dispose()
+
+
 def test_eval_runner_can_read_but_not_write(settings: Settings, store: RunStore) -> None:
     store.insert(_run())
     engine = _engine_as(settings, settings.eval_runner_db_user, "test-eval-pw")

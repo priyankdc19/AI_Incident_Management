@@ -152,7 +152,7 @@ def _ensure_role(conn: Connection, user: str, password: str) -> None:
 
 
 def setup_database(settings: Settings) -> None:
-    """Create the three roles, the schema and its table, and the grants. Safe to run again."""
+    """Create the roles, the schemas, the ground-truth table and the grants. Safe to run again."""
     controller, evaluator = settings.fault_controller_db_user, settings.eval_runner_db_user
     incidentpilot = settings.incidentpilot_db_user
     engine = create_engine(
@@ -191,6 +191,8 @@ def setup_database(settings: Settings) -> None:
         _ddl(conn, "RESET ROLE")
         _ddl(conn, "GRANT USAGE ON SCHEMA ground_truth TO {}", evaluator)
         _ddl(conn, "GRANT SELECT ON ALL TABLES IN SCHEMA ground_truth TO {}", evaluator)
+        # IncidentPilot's own schema: workflow checkpoints and long-term memory (Phase 5).
+        _ddl(conn, "CREATE SCHEMA IF NOT EXISTS workflow AUTHORIZATION {}", incidentpilot)
     engine.dispose()
     _setup_demo_role(settings)
 

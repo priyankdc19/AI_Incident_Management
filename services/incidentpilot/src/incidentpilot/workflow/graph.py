@@ -1,0 +1,176 @@
+"""The incident workflow as a LangGraph graph.
+
+triage -> investigate -> retrieve_knowledge -> diagnose -> propose_remediation -> approval -> verify
+-> report. The routing is code, not the model: diagnose loops back to investigate when it asks for
+more evidence (bounded), and low confidence, an agent failure or an `escalate_to_human` proposal
+go to `escalate`, which hands the incident to a person.
+"""
+
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any, Protocol
+
+from incident_catalog import ActionKind
+from langgraph.checkpoint.base import BaseCheckpointSaver
+from langgraph.graph import END, START, StateGraph
+from langgraph.graph.state import CompiledStateGraph
+
+from incidentpilot.workflow.settings import WorkflowSettings
+from incidentpilot.workflow.state import (
+    IncidentState,
+    Outcome,
+    RemediationProposal,
+    TimelineEvent,
+    Verification,
+)
+
+
+class Node(Protocol):
+    """A workflow step: reads the state, returns only the fields it sets."""
+
+    def __call__(self, state: IncidentState) -> dict[str, Any]: ...
+
+
+@dataclass(frozen=True)
+class Agents:
+    """The workflow's agent nodes. Each reads the state and returns only the fields it sets."""
+
+    triage: Node
+    investigate: Node
+    retrieve_knowledge: Node
+    diagnose: Node
+    propose_remediation: Node
+    verify: Node
+    report: Node
+
+
+def _timed(name: str, node: Node) -> Node:
+    """Run a node and add its timeline entry."""
+
+    def run(state: IncidentState) -> dict[str, Any]:
+        start = time.perf_counter()
+        update = node(state)
+        event = TimelineEvent(node=name, seconds=round(time.perf_counter() - start, 3))
+        return {**update, "timeline": [*update.get("timeline", []), event]}
+
+    return run
+
+
+def _investigate(node: Node) -> Node:
+    def run(state: IncidentState) -> dict[str, Any]:
+        return {**node(state), "investigation_rounds": state.investigation_rounds + 1}
+
+    return run
+
+
+def approval_placeholder(state: IncidentState) -> dict[str, Any]:
+    """Phase 6 replaces this with a LangGraph interrupt and the execute step; nothing runs yet."""
+    return {
+        "approval_status": "not_requested",
+        "timeline": [
+            TimelineEvent(node="approval", note="approval and execution arrive in Phase 6")
+        ],
+    }
+
+
+def escalate(state: IncidentState) -> dict[str, Any]:
+    reason = state.escalation_reason
+    if reason is None and state.proposal is not None:
+        reason = "the proposal is to hand the incident to a person"
+    if reason is None and state.diagnosis is not None:
+        reason = f"diagnosis confidence {state.diagnosis.confidence:.2f} is below the threshold"
+    return {"outcome": "escalated", "escalation_reason": reason}
+
+
+def outcome_after_verify(proposal: RemediationProposal, verification: Verification) -> Outcome:
+    if not verification.recovered:
+        return "escalated"
+    return "closed_no_action" if proposal.kind is ActionKind.MONITOR else "resolved"
+
+
+def _verify(node: Node) -> Node:
+    def run(state: IncidentState) -> dict[str, Any]:
+        update = node(state)
+        if state.proposal is None:
+            raise ValueError("verify runs only after a proposal")
+        outcome = outcome_after_verify(state.proposal, update["verification"])
+        reason = "the symptom did not recover" if outcome == "escalated" else None
+        return {**update, "outcome": outcome, "escalation_reason": reason}
+
+    return run
+
+
+def _next_or_escalate(next_node: str) -> Callable[[IncidentState], str]:
+    """Any agent that gave up (for example after a failed parse) sets `escalation_reason`."""
+
+    def route(state: IncidentState) -> str:
+        return "escalate" if state.escalation_reason else next_node
+
+    route.__name__ = f"to_{next_node}"
+    return route
+
+
+def after_diagnosis(settings: WorkflowSettings) -> Callable[[IncidentState], str]:
+    def route(state: IncidentState) -> str:
+        diagnosis = state.diagnosis
+        if state.escalation_reason or diagnosis is None:
+            return "escalate"
+        loops_used = state.investigation_rounds - 1
+        if not diagnosis.enough_evidence and loops_used < settings.max_investigation_loops:
+            return "investigate"
+        if diagnosis.confidence < settings.escalation_confidence:
+            return "escalate"
+        return "propose_remediation"
+
+    return route
+
+
+def after_proposal(state: IncidentState) -> str:
+    if state.escalation_reason or state.proposal is None:
+        return "escalate"
+    kind = state.proposal.kind
+    if kind is ActionKind.ESCALATE:
+        return "escalate"
+    return "verify" if kind is ActionKind.MONITOR else "approval"
+
+
+def build_graph(
+    agents: Agents,
+    settings: WorkflowSettings,
+    checkpointer: BaseCheckpointSaver[Any] | None = None,
+) -> CompiledStateGraph[IncidentState, None, IncidentState, IncidentState]:
+    graph = StateGraph(IncidentState)
+    graph.add_node("triage", _timed("triage", agents.triage))
+    graph.add_node("investigate", _timed("investigate", _investigate(agents.investigate)))
+    graph.add_node("retrieve_knowledge", _timed("retrieve_knowledge", agents.retrieve_knowledge))
+    graph.add_node("diagnose", _timed("diagnose", agents.diagnose))
+    graph.add_node("propose_remediation", _timed("propose_remediation", agents.propose_remediation))
+    graph.add_node("approval", approval_placeholder)
+    graph.add_node("verify", _timed("verify", _verify(agents.verify)))
+    graph.add_node("escalate", _timed("escalate", escalate))
+    graph.add_node("report", _timed("report", agents.report))
+
+    graph.add_edge(START, "triage")
+    graph.add_conditional_edges(
+        "triage", _next_or_escalate("investigate"), ["investigate", "escalate"]
+    )
+    graph.add_conditional_edges(
+        "investigate", _next_or_escalate("retrieve_knowledge"), ["retrieve_knowledge", "escalate"]
+    )
+    graph.add_conditional_edges(
+        "retrieve_knowledge", _next_or_escalate("diagnose"), ["diagnose", "escalate"]
+    )
+    graph.add_conditional_edges(
+        "diagnose",
+        after_diagnosis(settings),
+        ["investigate", "propose_remediation", "escalate"],
+    )
+    graph.add_conditional_edges(
+        "propose_remediation", after_proposal, ["approval", "verify", "escalate"]
+    )
+    graph.add_edge("approval", "verify")
+    graph.add_edge("verify", "report")
+    graph.add_edge("escalate", "report")
+    graph.add_edge("report", END)
+    return graph.compile(checkpointer=checkpointer)

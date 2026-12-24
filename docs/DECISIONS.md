@@ -380,3 +380,19 @@ Each entry: date · decision · why · alternatives considered.
     Alternatives: rewrite every caller onto LangChain messages (more churn for no gain); keep the httpx client
     for the knowledge base and add adapters only for agents (two code paths, and Langfuse in Phase 7 would miss
     the retrieval calls).
+47. **2026-12-24 · Workflow graph: routing in code, an `escalate` node, Postgres checkpoints in IncidentPilot's own schema.**
+    `langgraph` 1.3.6 and `langgraph-checkpoint-postgres` 3.3.0. `IncidentState` is a Pydantic model; evidence and
+    timeline use add-reducers, so a node returns only its new items. Every routing choice is a plain function of the
+    state, never a model call: diagnose returns `enough_evidence`, and the graph loops back to investigate at most
+    `MAX_INVESTIGATION_LOOPS` (2) times; confidence below `ESCALATION_CONFIDENCE` (0.6, a starting value that Phase 7
+    tunes on validation) goes to `escalate`; so do an agent that sets `escalation_reason` (for example after a failed
+    parse) and an `escalate_to_human` proposal. `no_action_monitor` skips approval and goes to verify. The outcome
+    (`resolved`, `closed_no_action`, `escalated`) is computed in code from the proposal kind and the verification,
+    not chosen by an agent. Approval is a placeholder node until Phase 6 adds the interrupt and the execute step,
+    so nothing is executed in Phase 5. Checkpoints go to schema `workflow` of the `incidentpilot` database, owned by
+    `incidentpilot_app` and created by the existing database setup step; IncidentPilot keeps its least-privilege
+    login (still denied `ground_truth`, checked live). The checkpoint serializer is given an explicit allowlist of the
+    state classes: LangGraph's default rebuilds any class named in a checkpoint, which would let anyone able to write
+    those tables run code in the workflow. Alternatives: let the diagnosis model choose the next step (unbounded and
+    hard to test); connect as the Postgres superuser (simpler, breaks least privilege); a separate database
+    (more setup for no extra isolation).
