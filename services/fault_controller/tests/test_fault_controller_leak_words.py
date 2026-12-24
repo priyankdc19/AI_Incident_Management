@@ -138,3 +138,11 @@ def test_noise_text_written_at_runtime_is_clean(targets: Targets, demo_engine: E
         for action in ACTIONS:
             noise.act(action, rng)
     assert leaks(_runtime_text(demo_engine)) == []
+
+
+def test_runbooks_never_name_a_fault() -> None:
+    """Runbooks may name general causes (decision 17), never a fault code from the catalog."""
+    texts = [p.read_text(encoding="utf-8") for p in (ROOT / "docs" / "runbooks").glob("*.md")]
+    assert len(texts) == 6
+    named = {fault.value for fault in FaultType if any(fault.value in text for text in texts)}
+    assert named == set()

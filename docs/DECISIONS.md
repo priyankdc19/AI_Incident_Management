@@ -324,3 +324,42 @@ Each entry: date · decision · why · alternatives considered.
     accuracy), and model-based compression such as LLMLingua (can drop the numbers a diagnosis rests on, adds a
     model, can break the untrusted-text fences of decision 35). Phase 7 reports tokens and cost per incident,
     including the share of cached input.
+44. **2026-12-23 · Agentic RAG: Qdrant over REST, rank fusion, a sufficiency check, cited snippets.**
+    One collection `knowledge` (1024-dimension `qwen3-embedding:0.6b`, cosine, keyword indexes on `doc_id`,
+    `source_type`, `split`, `service`, `category`, `severity`, `alert`), called over its REST API with
+    `httpx` (`incidentpilot.knowledge.store`; four calls, no `qdrant-client` to pin against the server).
+    Contents: 42 runbook step chunks and 77 history reports, one chunk each (what was seen, cause, fix); the
+    indexer refuses any report whose bundle is not in the history split, and the payload holds no root-cause
+    code. Retrieval (`incidentpilot.knowledge.retrieve`): the evidence as one query plus up to 3 model-written
+    queries (`openai/gpt-6-luna`, each covering a different part of the evidence), the alert's service as a
+    filter (dropped when under 5 documents match), reciprocal rank fusion across queries, an "is this
+    enough?" check that may add one more query, and an answer whose `[K1]`-style labels are mapped to chunk
+    ids in code (labels with no snippet are removed and counted). Snippets are cut to 700 characters; fixed
+    system prompts (`services/incidentpilot/prompts/knowledge/`), evidence fenced as data. Measured on the 55
+    dev incidents with contexts built only from the alert and our MCP tools over replay
+    (`datasets/reports/retrieval_dev.md`): recall@5 56% plain, 56% filtered, 67% rewritten, **85% agentic
+    (74-92%)**, precision@5 59%, MRR 0.67, every answer cited, no invented label, $0.07 for 55 incidents.
+    v1, which merged queries by raw similarity, scored 69% agentic: one off-target query could push out what
+    the others agreed on. Dev was used for this tuning; validation is the unbiased check. Weak spots:
+    `missing_index` 1/5 and `connection_leak` 3/5, whose evidence looks like other capacity problems; the
+    agent must separate them by investigation. Prompt caching served 11% of input: the fixed prompts are
+    shorter than the provider's cache minimum, so the saving grows with Phase 5's longer prompts.
+    Alternatives: `qdrant-client` (a dependency for four calls), max-score merging (v1, worse), category
+    filters (would hide reports of the same cause under another alert).
+45. **2026-12-23 · Runbooks: generated from neutral inputs, leak-reviewed by a second family, checked in code.**
+    Six runbooks in `docs/runbooks/`, one per alert, written as decision trees by the history-report generator
+    (`mistralai/mistral-5-flash-20261217`, reasoning medium, prompt `runbook-v1`, `scripts/draft_runbooks.py`).
+    The generator sees only the alert, a plain description of the platform written without reference to any
+    fault, the tool list read from our MCP servers and the action catalog; never fault names, labels or bundles.
+    `anthropic/claude-sonnet-5.6` reviews each draft for answer leaks (a usual or likely cause, a symptom-to-fix
+    shortcut, staging words, instructions to an AI, actions outside the catalog), and code checks that every
+    quoted name is a real tool, parameter, query id or action and that no staging word appears. A failing draft
+    goes back once. Result: 6 of 6 accepted, 5 on the first draft; $0.066; log `docs/runbooks/review_log.json`.
+    Tests: one runbook per alert with matching metadata, real names only, escalation and monitoring covered, no
+    fault code anywhere. Severity is ours (critical for availability, medium for backlog, high otherwise): the
+    alert rules carry none. The owner reads them for clarity. Alternatives: hand-written runbooks (our knowledge
+    of the faults would leak into them), the agent's own model family (shared habits, decision 17).
+    Update 2026-12-24: prompt `runbook-v2` adds one general rule (a stopped service may write no logs; tell
+    "up but failing" from "not running" by health scrapes, refused connections and logs that stop). The owner
+    noted that `api-unavailable.md` allowed a restart only when logs showed a local fault, which a silent,
+    stopped process can never satisfy. Only that runbook was redrafted (accepted first try, $0.0089).

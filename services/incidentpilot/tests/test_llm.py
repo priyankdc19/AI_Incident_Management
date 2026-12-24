@@ -1,3 +1,5 @@
+import json
+
 import httpx
 import pytest
 from pydantic import SecretStr
@@ -72,3 +74,29 @@ def test_embed_connection_error_raises_llm_error() -> None:
 
     with pytest.raises(LLMError, match="ConnectError"):
         _client(httpx.MockTransport(handler)).embed("hello")
+
+
+def test_chat_json_mode_and_usage_are_passed_through() -> None:
+    sent: dict[str, object] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.update(json.loads(request.content))
+        usage = {
+            "prompt_tokens": 1200,
+            "completion_tokens": 80,
+            "prompt_tokens_details": {"cached_tokens": 1024},
+            "cost": 0.0002,
+        }
+        return httpx.Response(
+            200, json={"choices": [{"message": {"content": "{}"}}], "usage": usage}
+        )
+
+    result = _client(httpx.MockTransport(handler)).chat("p", system="s", json_object=True)
+    assert sent["response_format"] == {"type": "json_object"}
+    assert sent["usage"] == {"include": True}
+    assert (result.prompt_tokens, result.cached_tokens, result.completion_tokens) == (
+        1200,
+        1024,
+        80,
+    )
+    assert result.cost_usd == 0.0002

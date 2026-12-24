@@ -6,7 +6,7 @@
 #   test       pytest
 #   check      lint + format check + typecheck + test (run before every commit)
 #   fault-check  inject-fix-recover check of every fault against the running stack (about 2 h)
-#   mcp-check    MCP servers against the running stack: every tool live, live equals replay
+#   mcp-check    MCP servers and Qdrant against the running stack: tools live, live = replay, no eval run indexed
 #   up / down  start / stop the Docker stack (from Phase 0.4)
 param([Parameter(Mandatory = $true)][string]$Task)
 
@@ -33,7 +33,7 @@ switch ($Task) {
         Write-Host "All checks passed." -ForegroundColor Green
     }
     "fault-check" { Invoke-Step "fault check" { uv run pytest -m live -s services/fault_controller/tests/live } }
-    "mcp-check" { Invoke-Step "mcp check" { uv run pytest -m stack services/mcp_servers/tests } }
+    "mcp-check" { Invoke-Step "mcp check" { uv run pytest -m stack services/mcp_servers/tests services/incidentpilot/tests } }
     "up"   { Invoke-Step "docker compose up"   { $ErrorActionPreference = "Continue"; docker compose -f $compose --env-file .env up -d --build } }
     "down" { Invoke-Step "docker compose down" { $ErrorActionPreference = "Continue"; docker compose -f $compose --env-file .env down } }
     default { Write-Host "Unknown task '$Task'. See the header of tasks.ps1." -ForegroundColor Yellow; exit 1 }

@@ -97,7 +97,7 @@
 - [x] 4.1e PromQL allowlist with negative tests
 - [x] 4.1h Free text returned only in typed untrusted fields; planted-instruction test passes
 - [x] 4.2 Third-party MCP server reviewed, connected read-only, decision recorded
-- [ ] 4.3 6 symptom runbooks drafted, leak-reviewed, tool-checked, owner-read; Qdrant collection with metadata
-- [ ] 4.3b Query rewriting, filtering, iterative retrieval, citations
-- [ ] 4.3c recall@5 on dev split reported; only history reports indexed (test passes)
+- [x] 4.3 6 symptom runbooks drafted, leak-reviewed, tool-checked, owner-read; Qdrant collection with metadata
+- [x] 4.3b Query rewriting, filtering, iterative retrieval, citations
+- [x] 4.3c recall@5 on dev split reported; only history reports indexed (test passes)
 - [ ] `.\tasks.ps1 check` passes; STATUS.md updated; one-line log entry added

@@ -1,7 +1,19 @@
 # STATUS — IncidentPilot AI
 
 **Current phase:** Phase 4 — MCP servers + Agentic RAG
-**Next task:** Phase 4 task 4.3 — six symptom runbooks and the RAG module on Qdrant (`docs/prompts/PHASE_04_MCP_RAG.md`).
+**Next task:** owner reads the six runbooks in `docs/runbooks/` (the last 4.3 item); then close Phase 4.
+
+**Resume here (stopped 2026-12-23, 23:00):** 4.3 work is on disk, **not committed** (runbooks, knowledge
+module, retrieval eval, decisions 44-45). All services were stopped. To continue:
+1. Owner reads `docs/runbooks/*.md` (guide: `temp/phase_04_mcp_rag_priyank.md` B6). `api-unavailable.md` was
+   redrafted on 2026-12-24 with prompt `runbook-v2` (a stopped service writes no logs); rebuild the Qdrant index.
+2. Commit and push 4.3 (with the owner's go-ahead).
+3. Close Phase 4: start Docker Desktop, `.\tasks.ps1 up` (stack incl. Qdrant, `mcp-servers`, `prometheus-mcp`),
+   `ollama serve`, then `.\tasks.ps1 check` (needs Postgres) and `.\tasks.ps1 mcp-check` (needs the stack and
+   the Qdrant index; Qdrant keeps it in its volume, rebuild with `uv run python -m incidentpilot.knowledge.index`).
+   Tick the last checklist box, mark Phase 4 done.
+4. Start Phase 5 (`docs/prompts/PHASE_05_AGENTS_MEMORY.md`), applying decision 43 (prompt cost) and the
+   Phase 6 tool-result cap note from decision 42.
 **Blockers:** none.
 
 Detailed per-task checklists and success criteria live at the bottom of each `docs/prompts/PHASE_*.md` file.
@@ -24,7 +36,7 @@ Estimates for Phases 2–9 were revised on 2026-12-18 (see log); the phase files
 - [x] **Phase 1 — Demo financial app** (estimated 4–5 days, took about 6 hours) · `PHASE_01_DEMO_APP.md` — tasks 1.1–1.4 done — success criteria met
 - [x] **Phase 2 — Fault injection controller** (estimated 1 day, took about 1.5 days) · `PHASE_02_FAULT_INJECTION.md` — tasks 2.1–2.3 done — success criteria met
 - [x] **Phase 3 — Fault campaign + datasets** (1 day + about 20 h of machine time over 2–3 nights; the pilot measured about 38 h) · `PHASE_03_DATASETS.md` — done 2026-12-23; dataset release `dataset-v1`
-- [ ] **Phase 4 — MCP servers + Agentic RAG** (1 day) · `PHASE_04_MCP_RAG.md` — 4.0, 4.1 and 4.2 done
+- [ ] **Phase 4 — MCP servers + Agentic RAG** (1 day) · `PHASE_04_MCP_RAG.md` — 4.0-4.2, 4.3b, 4.3c done; runbooks wait for the owner read
 - [ ] **Phase 5 — LangGraph agents + memory** (1–2 days; prompt tuning) · `PHASE_05_AGENTS_MEMORY.md`
 - [ ] **Phase 6 — Harness + human-in-the-loop** (1 day) · `PHASE_06_HARNESS_HITL.md`
 - [ ] **Phase 7 — Evaluation + Langfuse** (1–2 days + evaluation run time) · `PHASE_07_EVALUATION.md`
@@ -64,3 +76,4 @@ Estimates for Phases 2–9 were revised on 2026-12-18 (see log); the phase files
 - 2026-12-23 — 4.0 and 4.1 done: four MCP servers (metrics, logs, platform, remediation) in one streamable-HTTP process on 127.0.0.1:8010 (decision 41), compose service `mcp-servers` (about 70 MB), live and replay sources, PromQL allowlist, system text only in `untrusted_text` fields, `execute_action` refuses every call until Phase 6. 32 tests through a real MCP client on a synthetic bundle (negatives, planted instructions); `.\tasks.ps1 mcp-check` calls every tool over HTTP against the stack and shows replay equals live on captured data. The read-only role got `SELECT` on `change_events` and `pg_read_all_stats`.
 - 2026-12-23 — 4.2 done: reviewed four third-party MCP servers (Prometheus, Postgres MCP Pro, GitHub, Loki) for licence, maintenance and permissions; chose `pab1it0/prometheus-mcp-server` 1.6.2 (decision 42), run as compose service `prometheus-mcp` on 127.0.0.1:8011, pinned by digest, no secrets, read-only filesystem, no capabilities, about 65 MB. Rejected GitHub's because it would expose the fault controller code to the agent, Postgres MCP Pro because it needs a database secret, Loki's because it is archived. Connected with our MCP client; 4 tests. Cost guard added for Phase 6 (every tool result capped in size; no agent gets this server before that).
 - 2026-12-23 — Planning: prompt cost choices (decision 43): summarise in code, cache-friendly fixed prompt prefix, compact JSON, evidence ids with one-line summaries between steps; no cheaper per-step model and no AI prompt compression. Phase 5 plan updated. Docs only.
+- 2026-12-23 — 4.3: six runbooks drafted from neutral inputs, leak-reviewed by a second model family and checked in code (decision 45; 6/6 accepted, $0.066). Knowledge module on Qdrant over REST (decision 44): 42 runbook steps and 77 history reports, history split only (stack test checks no dev, validation or test id is indexed). Agentic retrieval scores recall@5 85% (74-92%) on dev, against 56% for a plain search; every answer cited. A first version that merged queries by raw score scored 69%; rank fusion fixed it. Weak: `missing_index` 1/5, `connection_leak` 3/5. Waiting on the owner's read of the runbooks.

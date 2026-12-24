@@ -1,8 +1,8 @@
 # Phase 4 reading: MCP servers and Agentic RAG
 
-Written 2026-12-23 at the start of Phase 4 and updated after each task. Current state (2026-12-23): **4.0, 4.1 and
-4.2 done** (four MCP servers of our own plus one third-party server, all running in Docker). 4.3 (RAG on Qdrant
-with runbooks) is next.
+Written 2026-12-23 at the start of Phase 4 and updated after each task. Current state (2026-12-23): **4.0, 4.1, 4.2,
+4.3b and 4.3c done.** The six runbooks are written and checked, and wait for **your read** (B6) before Phase 4
+can close.
 
 The file has two halves:
 
@@ -158,4 +158,79 @@ The harness (Phase 6) gives it to the investigation agent only, and Phase 7 can 
 
 What you can check: `docker ps` shows `incidentpilot-prometheus-mcp-1` healthy, and
 `.\tasks.ps1 mcp-check` includes tests that inspect the running container for each of the lock-down settings.
+
+## B6. Task 4.3: the runbooks (needs your read)
+
+A **runbook** is the page an on-call engineer opens when an alert fires: what to check first, what each result
+means, what to do next. Ours are in `docs/runbooks/`, one per alert, written as decision trees.
+
+How they were made, so that they teach investigation instead of giving away answers:
+
+- A generator model (Mistral, the same one as the history reports) wrote them. It saw only the alert, a plain
+  description of the platform, the real list of our tools and the action catalog. It never saw the faults, the
+  labels or any recorded incident.
+- A second model from another family (Claude Sonnet) reviewed each one for **answer leaks**: phrases like "this
+  alert usually means X", a jump from symptom to fix without a check, words saying incidents are staged, or
+  instructions aimed at an AI. One draft was sent back once, for a small issue.
+- Code checks that every tool, parameter and action named in backticks really exists, and a test checks that no
+  fault code (such as `missing_index`) appears anywhere.
+
+**What to check when you read them** (about 10 minutes, 500 words each):
+
+1. Can you follow each step? Every step says what to check, with which tool, what the results mean, and where
+   to go next.
+2. Does any step feel like it hands out the answer? It should always compare several explanations.
+3. One weak spot I noticed but did not change: in `api-unavailable.md`, step 7 allows `restart_service` only
+   "when logs indicate a local service fault". If the API process has stopped completely there may be no logs
+   at all, so an agent could escalate instead of restarting. Tell me if you want that sentence reworded (I would
+   redraft through the same generator and review, not edit it by hand).
+
+   **Done 2026-12-24:** you chose to reword it. The generator prompt got one general rule (`runbook-v2`):
+   missing evidence can be evidence, so say how to tell a service that is up but failing (it answers, its logs
+   show errors) from one that is not running (failed health scrapes, refused connections, logs that stop), and
+   do not require log lines as the only proof. `api-unavailable.md` was redrafted with it: accepted by the leak
+   review and the code checks on the first try, $0.0089. Step 1 now tells the two cases apart, and step 7
+   allows `restart_service` "for a confirmed stopped API without another identified cause". The generator
+   rewrites the whole runbook, so the wording of every step changed: read it in full. The other five keep
+   `runbook-v1`. The Qdrant index still holds the old steps; it is rebuilt when Phase 4 closes.
+
+## B7. Task 4.3b and 4.3c: retrieval (RAG)
+
+**RAG** (retrieval-augmented generation) means: before the model reasons, look up relevant documents and put
+short pieces of them in front of it. **Agentic** RAG means the lookup itself has steps a model controls.
+
+What is in the knowledge base (Qdrant): the 42 runbook steps and the 77 history reports, and nothing else. A
+test reads every stored item and checks that no dev, validation or test incident is in it, so the evaluation
+cannot be helped by having seen its own answers.
+
+The retrieval steps for one incident:
+
+1. **Query rewriting:** the model turns the alert and evidence into up to three short searches, each about a
+   different part of the evidence (one about errors, one about the database, ...).
+2. **Metadata filter:** search only documents about the same service, unless too few match.
+3. **Rank fusion:** combine the result lists so that documents several searches agree on come first. A single
+   search with a high score cannot push the others out.
+4. **"Is this enough?" check:** the model looks at the results; if part of the evidence is not covered, it
+   writes one more search.
+5. **Answer with citations:** a short summary where every sentence points to the snippets it used. Code
+   replaces the labels with real document ids and removes any label that matches nothing (none had to be
+   removed).
+
+**How well it works**, on the 55 dev incidents. The question we score: "is at least one past incident with the
+same root cause in the top 5 results?" (recall@5):
+
+| Version | recall@5 |
+|---|---|
+| plain search, no model | 56% |
+| full agentic pipeline, first version | 69% |
+| **full agentic pipeline, with rank fusion and diverse searches** | **85%** (likely between 74% and 92%) |
+
+The first version merged results by raw score, and one off-target search could push out the right documents.
+Rank fusion fixed that. Two kinds of incident are still hard to retrieve: a missing index (1 of 5) and a
+connection leak (3 of 5), because their evidence looks like other "everything is slow" problems. That is
+deliberate in the dataset: the agent has to tell them apart by investigating. Running all 55 incidents cost
+$0.07. Full report: `datasets/reports/retrieval_dev.md`.
+
+One honest caveat: we tuned on dev, so 85% is slightly optimistic. The validation split, which we have not
+touched, gives the unbiased number in Phase 7.
 

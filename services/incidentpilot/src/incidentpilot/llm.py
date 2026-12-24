@@ -32,6 +32,10 @@ class ChatResult(BaseModel):
     text: str
     model: str
     latency_seconds: float
+    prompt_tokens: int = 0
+    cached_tokens: int = 0
+    completion_tokens: int = 0
+    cost_usd: float = 0.0
 
 
 class EmbeddingResult(BaseModel):
@@ -52,8 +56,10 @@ class LLMClient:
     def close(self) -> None:
         self._http.close()
 
-    def chat(self, prompt: str, system: str | None = None) -> ChatResult:
-        """Send one chat turn to OpenRouter and return the reply text."""
+    def chat(self, prompt: str, system: str | None = None, json_object: bool = False) -> ChatResult:
+        """Send one chat turn to OpenRouter and return the reply text with its token usage.
+
+        Keep `system` identical across calls so the provider can cache it (decision 43)."""
         key = self._settings.openrouter_api_key.get_secret_value()
         if not key:
             raise LLMError("OPENROUTER_API_KEY is not set")
@@ -61,19 +67,31 @@ class LLMClient:
         if system:
             messages.insert(0, {"role": "system", "content": system})
         start = time.perf_counter()
+        payload: dict[str, Any] = {
+            "model": self._settings.llm_model,
+            "messages": messages,
+            "usage": {"include": True},
+        }
+        if json_object:
+            payload["response_format"] = {"type": "json_object"}
         data = self._post(
             f"{self._settings.openrouter_base_url.rstrip('/')}/chat/completions",
-            {"model": self._settings.llm_model, "messages": messages},
+            payload,
             headers={"Authorization": f"Bearer {key}"},
         )
         try:
             text = str(data["choices"][0]["message"]["content"])
         except (KeyError, IndexError, TypeError) as exc:
             raise LLMError("Unexpected chat response shape") from exc
+        usage = data.get("usage") or {}
         return ChatResult(
             text=text,
             model=str(data.get("model", self._settings.llm_model)),
             latency_seconds=time.perf_counter() - start,
+            prompt_tokens=int(usage.get("prompt_tokens", 0)),
+            cached_tokens=int((usage.get("prompt_tokens_details") or {}).get("cached_tokens", 0)),
+            completion_tokens=int(usage.get("completion_tokens", 0)),
+            cost_usd=float(usage.get("cost", 0.0)),
         )
 
     def embed(self, text: str) -> EmbeddingResult:

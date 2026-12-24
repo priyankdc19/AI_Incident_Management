@@ -63,5 +63,5 @@ pythonpath = ["scripts"]
 addopts = "-q --import-mode=importlib -m 'not live and not stack'"
 markers = [
     "live: needs the running Docker stack and takes about two hours (.\\tasks.ps1 fault-check)",
-    "stack: needs the running Docker stack, takes about a minute (.\\tasks.ps1 mcp-check)",
+    "stack: needs the running Docker stack and an index, about a minute (.\\tasks.ps1 mcp-check)",
 ]
