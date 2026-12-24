@@ -51,4 +51,9 @@ frontend 5173 · Postgres 5432 · Qdrant 6333 · Prometheus 9090 · Alertmanager
 ## Postgres databases and schemas
 - `demo_app`: System A's data. IncidentPilot's role reads only `change_events` and session activity.
 - `incidentpilot`, schema `ground_truth`: fault runs and labels; the fault controller writes, the evaluation runner reads, IncidentPilot's role is denied.
-- `incidentpilot`, schema `workflow`: owned by IncidentPilot's role (`incidentpilot_app`); LangGraph checkpoints (Phase 5, decision 47) and later long-term memory.
+- `incidentpilot`, schema `workflow`: owned by IncidentPilot's role (`incidentpilot_app`); LangGraph checkpoints (decision 47), the `incidents` index and the `resolutions` table (long-term memory, decision 49).
+
+## IncidentPilot API (Phase 5.3)
+`uv run python -m incidentpilot.api` (or `.\tasks.ps1 api`) runs on the host at 127.0.0.1:8000, where Alertmanager's
+webhook already points (`host.docker.internal:8000`). `POST /alerts`, `GET /incidents`, `GET /incidents/{id}`. Incidents
+run one at a time in a background thread, in live mode against the MCP servers on port 8010.

@@ -37,7 +37,7 @@ flowchart LR
     end
 
     subgraph B["System B: IncidentPilot AI"]
-        IPAPI["IncidentPilot API :8000<br/>(Phase 5.3)"]
+        IPAPI["IncidentPilot API :8000"]
         GRAPH["LangGraph workflow<br/>agents"]
         MCP["MCP servers :8010<br/>metrics, logs, platform, remediation"]
         PMCP["Prometheus MCP :8011<br/>third party, read-only"]
@@ -71,7 +71,6 @@ flowchart LR
     classDef boundary fill:#fde2e2,stroke:#c0392b,color:#000
     classDef planned fill:#eeeeee,stroke:#888,stroke-dasharray: 5 5,color:#000
     class GT,SOCK boundary
-    class IPAPI planned
 ```
 
 ## 2. One incident, end to end

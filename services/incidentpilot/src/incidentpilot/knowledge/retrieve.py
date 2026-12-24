@@ -27,6 +27,8 @@ SNIPPET_CHARS = 700
 HISTORY_K = 5
 RUNBOOK_K = 2
 CANDIDATES = 10
+# Past incidents: history-split reports and verified resolutions of live incidents (SPEC 5.6).
+PAST: list[str] = ["history_report", "verified_resolution"]
 LABEL = re.compile(r"\[K(\d+)\]")
 
 
@@ -147,7 +149,7 @@ class Retriever:
 
     def _ranked(self, queries: list[str], filters: dict[str, str]) -> list[list[Hit]]:
         """One ranked list per query; with too few documents, drop the filters once."""
-        scope: Filters = {"source_type": "history_report", **filters}
+        scope: Filters = {"source_type": PAST, **filters}
         lists = [self.search(query, scope, CANDIDATES) for query in queries]
         if filters and len({h.doc_id for hits in lists for h in hits}) < HISTORY_K:
             return self._ranked(queries, {})

@@ -60,8 +60,9 @@ mypy_path = "datasets/src:services/catalog/src:services/demo_app/src:services/fa
 [tool.pytest.ini_options]
 testpaths = ["services", "scripts", "datasets"]
 pythonpath = ["scripts"]
-addopts = "-q --import-mode=importlib -m 'not live and not stack'"
+addopts = "-q --import-mode=importlib -m 'not live and not stack and not agents'"
 markers = [
     "live: needs the running Docker stack and takes about two hours (.\\tasks.ps1 fault-check)",
     "stack: needs the running Docker stack and an index, about a minute (.\\tasks.ps1 mcp-check)",
+    "agents: real model on dev bundles in replay, about 5 min and $0.05 (.\\tasks.ps1 agent-check)",
 ]

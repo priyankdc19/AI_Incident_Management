@@ -420,3 +420,27 @@ Each entry: date · decision · why · alternatives considered.
     `set_worker_concurrency`. Alternatives: LangChain agent executors (hide the loop the harness must limit,
     decision 13), provider structured output (not available on the Ollama fallback), a fixed tool sequence as in
     Phase 4's evaluation (not an investigation), a model-written report (could state what the evidence does not).
+49. **2026-12-24 · API, incident index and long-term memory.** FastAPI on the host at 127.0.0.1:8000 (where
+    Alertmanager's webhook already points, decision 36), not a container yet: it needs only Postgres, Qdrant, the
+    MCP servers and the model, all reachable from the host. `POST /alerts` opens one incident per firing episode
+    (fingerprint and start time, unique in the `incidents` table), so Alertmanager's repeat notifications and
+    resolved notifications open nothing. Incidents run in one background worker thread, one at a time, to bound
+    laptop load and model spend; each run builds its model, tools and Qdrant client and closes them afterwards.
+    `GET /incidents/{id}` reads the state straight from the checkpoint. **Long-term memory** is a code step
+    after the report (`remember`), which stores a resolution only for a live incident with
+    `LONG_TERM_MEMORY_WRITES` on, outcome `resolved`, approval `approved` and an observed recovery: a row in
+    `workflow.resolutions` and a Qdrant chunk `verified_resolution` (split `live`). Nothing is stored before
+    Phase 6, which adds approvals. Retrieval now searches history reports and verified resolutions together;
+    an index rebuild re-adds the stored resolutions from Postgres, so it never erases memory. **No label
+    access** is tested two ways: importing every runtime entry point in a fresh interpreter loads no
+    `fault_controller` or `incident_datasets` module, and no runtime source file names a label file or the
+    ground-truth schema (`incidentpilot.evals`, the evaluation runner, is excluded). **Real-model checks**
+    (`.\tasks.ps1 agent-check`, marker `agents`, out of the default check because it costs money): three dev
+    bundles end to end, and a run killed after its investigation that a new process finishes from the
+    checkpoint without repeating earlier steps; 4 passed in 5 minutes for $0.028. A live smoke test (a sample
+    alert with no fault active) went through the API and the live MCP servers: two extra investigation rounds,
+    confidence 0.42, escalated, $0.011. Seen for Phase 7: the same latency bundle gave `set_feature_flag` in one
+    run and `escalate_to_human` (confidence 0.92) in another; remediation escalates more than it should.
+    Alternatives: run the API in a container (needs host networking for the MCP servers and the model, and
+    rebuilds on every change during Phase 5-6), FastAPI background tasks (no limit on concurrent incidents),
+    memory written by the report agent (mixes reporting with a guarded write).

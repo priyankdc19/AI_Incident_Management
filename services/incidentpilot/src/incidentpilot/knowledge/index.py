@@ -1,4 +1,5 @@
-"""Rebuild the knowledge collection: runbook steps and history-split reports.
+"""Rebuild the knowledge collection: runbook steps, history-split reports and the verified
+resolutions stored in Postgres (so a rebuild never loses long-term memory).
 
 uv run python -m incidentpilot.knowledge.index
 """
@@ -7,19 +8,28 @@ import json
 import logging
 import time
 
+from incidentpilot import memory
 from incidentpilot.knowledge.documents import Chunk, history_chunks, runbook_chunks
 from incidentpilot.knowledge.runbooks import load
 from incidentpilot.knowledge.settings import KnowledgeSettings
 from incidentpilot.knowledge.store import QdrantStore, StoredPoint
 from incidentpilot.llm import LLMClient, LLMSettings
+from incidentpilot.workflow.checkpoint import postgres_connection
+from incidentpilot.workflow.settings import WorkflowSettings
 
 logger = logging.getLogger(__name__)
 DIMENSIONS = 1024
 
 
-def build(settings: KnowledgeSettings, llm: LLMClient, store: QdrantStore) -> list[Chunk]:
+def build(
+    settings: KnowledgeSettings,
+    llm: LLMClient,
+    store: QdrantStore,
+    resolutions: list[Chunk] | None = None,
+) -> list[Chunk]:
     splits: dict[str, str] = json.loads(settings.splits_file.read_text(encoding="utf-8"))
     chunks = runbook_chunks(load()) + history_chunks(settings.history_reports_dir, splits)
+    chunks += resolutions or []
     points = [
         StoredPoint(chunk_id=c.chunk_id, vector=llm.embed(c.text).vector, payload=c.model_dump())
         for c in chunks
@@ -36,9 +46,12 @@ def main() -> None:
     settings = KnowledgeSettings()
     llm = LLMClient(LLMSettings())
     store = QdrantStore(settings.qdrant_url, settings.qdrant_collection)
+    with postgres_connection(WorkflowSettings()) as conn:
+        memory.setup(conn)
+        resolutions = memory.stored_chunks(conn)
     started = time.monotonic()
     try:
-        chunks = build(settings, llm, store)
+        chunks = build(settings, llm, store, resolutions)
     finally:
         llm.close()
         store.close()

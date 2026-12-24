@@ -86,8 +86,8 @@
 - [x] 5.2b Versioned prompts in `services/incidentpilot/prompts/`; cache-friendly layout and compact context (decision 43); test that the fixed prefix is identical across calls
 - [x] 5.2c Diagnosis cites existing evidence ids and lists ruled-out causes; remediation limited to the catalog incl. escalate / no-action
 - [x] 5.2d Tool and retrieval content fenced as untrusted in every prompt; escaping test passes
-- [ ] 5.3 Long-term memory: verified resolutions in Postgres + Qdrant
-- [ ] 5.3b API: `/alerts`, `/incidents`, `/incidents/{id}`
-- [ ] 5.3c Tests: 3 dev bundles end to end (replay), resume after restart, no label access
+- [x] 5.3 Long-term memory: verified resolutions in Postgres + Qdrant
+- [x] 5.3b API: `/alerts`, `/incidents`, `/incidents/{id}`
+- [x] 5.3c Tests: 3 dev bundles end to end (replay), resume after restart, no label access
 - [ ] All 12 live faults produce a cited diagnosis and a proposal
 - [ ] `.\tasks.ps1 check` passes; STATUS.md updated; one-line log entry added

@@ -46,13 +46,19 @@ class Agents:
 
 
 def _timed(name: str, node: Node) -> Node:
-    """Run a node and add its timeline entry."""
+    """Run a node and time it: on its own timeline note if it wrote one, else on a new entry."""
 
     def run(state: IncidentState) -> dict[str, Any]:
         start = time.perf_counter()
         update = node(state)
-        event = TimelineEvent(node=name, seconds=round(time.perf_counter() - start, 3))
-        return {**update, "timeline": [*update.get("timeline", []), event]}
+        seconds = round(time.perf_counter() - start, 3)
+        events: list[TimelineEvent] = list(update.get("timeline", []))
+        own = [e for e in events if e.node == name]
+        if own:
+            own[-1].seconds = seconds
+        else:
+            events.append(TimelineEvent(node=name, seconds=seconds))
+        return {**update, "timeline": events}
 
     return run
 
@@ -146,6 +152,7 @@ def build_graph(
     agents: Agents,
     settings: WorkflowSettings,
     checkpointer: BaseCheckpointSaver[Any] | None = None,
+    remember: Node | None = None,
 ) -> CompiledStateGraph[IncidentState, None, IncidentState, IncidentState]:
     graph = StateGraph(IncidentState)
     graph.add_node("triage", _timed("triage", agents.triage))
@@ -179,5 +186,10 @@ def build_graph(
     graph.add_edge("approval", "verify")
     graph.add_edge("verify", "report")
     graph.add_edge("escalate", "report")
-    graph.add_edge("report", END)
+    if remember is None:
+        graph.add_edge("report", END)
+    else:
+        graph.add_node("remember", _timed("remember", remember))
+        graph.add_edge("report", "remember")
+        graph.add_edge("remember", END)
     return graph.compile(checkpointer=checkpointer)

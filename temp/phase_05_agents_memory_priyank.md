@@ -1,6 +1,6 @@
 # Phase 5 reading: LangGraph agents and memory
 
-Written 2026-12-24 at the start of Phase 5 and updated after each task. Current state (2026-12-24): **5.0, 5.1 and 5.2 done.**
+Written 2026-12-24 at the start of Phase 5 and updated after each task. Current state (2026-12-24): **5.0-5.3 done.** Left: the closing check with all 12 live faults.
 
 The file has two halves:
 
@@ -162,3 +162,40 @@ model directly), it is escaped first. Tests plant such text and check it stays i
 The third proposal is a weak spot: the diagnosis named the mechanism, but setting the concurrency back is the
 direct fix. That is the kind of thing Phase 7 measures and tunes on the dev and validation splits. Accuracy is not
 judged in Phase 5; I did not look at these runs' labels.
+
+## B4. Task 5.3: the API, long-term memory and the end-to-end tests
+
+**The API.** `uv run python -m incidentpilot.api` (or `.\tasks.ps1 api`) starts IncidentPilot on
+127.0.0.1:8000, the address Alertmanager already sends alerts to.
+
+- `POST /alerts`: each *firing* alert becomes an incident. Alertmanager repeats its notifications every few
+  minutes while an alert stays on; those repeats belong to the same "firing episode" (same alert fingerprint and
+  start time) and open nothing new. Resolved notifications are ignored.
+- Incidents are investigated **one at a time** in the background, so ten alerts at once cannot run ten
+  investigations in parallel on the laptop or the budget.
+- `GET /incidents` lists incidents with their status (queued, running, done, failed) and outcome;
+  `GET /incidents/{id}` shows the full saved state: timeline, evidence, diagnosis, proposal and cost.
+
+**Long-term memory.** After the report, a code step decides whether to remember the incident. It stores a
+resolution only if the incident was live (not a replay or an evaluation), the fix was approved by a person, the
+outcome is resolved and recovery was actually observed. Then it saves a row in Postgres and a summary in Qdrant,
+where future investigations find it next to the history reports. Approvals come in Phase 6, so nothing is stored
+yet; the rule is built and tested now. Rebuilding the search index puts stored resolutions back from Postgres, so
+memory cannot be lost by a rebuild.
+
+**Proving agents cannot read the answers.** Two tests: one starts a fresh Python, imports every part
+IncidentPilot runs, and checks that no fault-controller or dataset-label code was loaded; the other reads every
+source file and checks none imports that code or mentions a label file or the ground-truth tables.
+
+**Tests with the real model** (`.\tasks.ps1 agent-check`, run on purpose because they cost money): three dev
+recordings end to end, and a run that is killed with the process halfway through and then finished by a new
+process from its checkpoint, without repeating the steps already done. 4 of 4 passed in 5 minutes for $0.028.
+
+**A live test through the API.** With the stack healthy and no fault active, I sent the API a made-up latency
+alert. The agents investigated the real system through the MCP servers, found nothing wrong, used both extra
+investigation rounds, reached confidence 0.42 and handed the incident to a person instead of proposing a change.
+That is the correct behaviour when the evidence does not support any cause. Cost $0.011.
+
+**Something to tune in Phase 7.** The same latency recording gave "turn on cached FX rates" in one run and "hand to
+a person" (with high confidence) in another. The remediation step escalates more often than it should, and
+answers vary between runs; Phase 7 measures both.

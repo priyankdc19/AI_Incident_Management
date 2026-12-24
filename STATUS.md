@@ -1,7 +1,7 @@
 # STATUS — IncidentPilot AI
 
 **Current phase:** Phase 5 — LangGraph agents + memory
-**Next task:** Phase 5, task 5.3: long-term memory (verified resolutions in Postgres and Qdrant), the API (`/alerts`, `/incidents`, `/incidents/{id}`) and the tests: 3 dev bundles end to end, resume after restart, no label access (`docs/prompts/PHASE_05_AGENTS_MEMORY.md`).
+**Next task:** Phase 5 closing check: inject each of the 12 live faults with the API running and confirm each produces an incident with a cited diagnosis, a `ruled_out` list and a proposal (about 2 hours of machine time, about $0.15); then close Phase 5.
 
 **Blockers:** none.
 
@@ -26,7 +26,7 @@ Estimates for Phases 2–9 were revised on 2026-12-18 (see log); the phase files
 - [x] **Phase 2 — Fault injection controller** (estimated 1 day, took about 1.5 days) · `PHASE_02_FAULT_INJECTION.md` — tasks 2.1–2.3 done — success criteria met
 - [x] **Phase 3 — Fault campaign + datasets** (1 day + about 20 h of machine time over 2–3 nights; the pilot measured about 38 h) · `PHASE_03_DATASETS.md` — done 2026-12-23; dataset release `dataset-v1`
 - [x] **Phase 4 — MCP servers + Agentic RAG** (1 day) · `PHASE_04_MCP_RAG.md` — done 2026-12-24
-- [ ] **Phase 5 — LangGraph agents + memory** (1–2 days; prompt tuning) · `PHASE_05_AGENTS_MEMORY.md` — 5.0, 5.1 and 5.2 done
+- [ ] **Phase 5 — LangGraph agents + memory** (1–2 days; prompt tuning) · `PHASE_05_AGENTS_MEMORY.md` — 5.0-5.3 done; closing check left
 - [ ] **Phase 6 — Harness + human-in-the-loop** (1 day) · `PHASE_06_HARNESS_HITL.md`
 - [ ] **Phase 7 — Evaluation + Langfuse** (1–2 days + evaluation run time) · `PHASE_07_EVALUATION.md`
 - [ ] **Phase 8 — React dashboard + demo** (1 day) · `PHASE_08_DASHBOARD_DEMO.md`
@@ -71,3 +71,4 @@ Estimates for Phases 2–9 were revised on 2026-12-18 (see log); the phase files
 - 2026-12-24 — 5.1 done: `IncidentState` (Pydantic) and the LangGraph graph with code routing: bounded loop back to investigate (2), low-confidence and agent-failure escalation, `no_action_monitor` skips approval, approval placeholder until Phase 6 (decision 47). Postgres checkpointer in schema `workflow` owned by `incidentpilot_app` (created by the DB setup step; ground truth still denied, checked live), serializer limited to the state classes. 15 tests with fake agents, including a crash and resume from the real Postgres checkpoint.
 - 2026-12-24 — Diagrams: `docs/diagrams/` with one Mermaid file per phase (system overview, Phases 1-5 as built, Phases 6-9 as planned), 42 diagrams, all checked to render with Mermaid 11 in the browser. AGENTS.md now asks for each task to update its phase's diagrams.
 - 2026-12-24 — 5.2 done: six agents with versioned prompts (`prompts/<agent>/v1.md`, shared untrusted-data rule), JSON answers validated in code with one retry then escalation, diagnosis rejects unknown evidence ids and citations, remediation limited to the catalog read through `list_actions`, a bounded tool-calling investigation (8 turns, 10 tool calls per round), fences with escaping in every prompt, model calls and cost recorded in the state, report written in code (decision 48). 17 agent tests with a scripted model, prompt leak-word test. Real runs on 3 dev bundles in replay: $0.0055-0.014 per incident; one backlog case proposed `restore_worker_config` instead of `set_worker_concurrency` (for Phase 7 tuning).
+- 2026-12-24 — 5.3 done: FastAPI on 127.0.0.1:8000 (`POST /alerts`, `GET /incidents`, `GET /incidents/{id}`), one incident per firing episode, one incident at a time in a background thread; long-term memory step stores only approved, verified, live resolutions (Postgres `resolutions` + Qdrant `verified_resolution`), kept across index rebuilds; no-label-access tests (imports and source); `.\tasks.ps1 agent-check` with the real model: 3 dev bundles and kill-and-resume, 4 passed, $0.028 (decision 49). Live smoke through the API with no fault active: escalated at confidence 0.42, $0.011.

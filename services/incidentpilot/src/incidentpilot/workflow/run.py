@@ -1,6 +1,8 @@
 """Run the workflow on one recorded bundle in replay mode and log its report.
 
-    uv run python -m incidentpilot.workflow.run <bundle_id>
+    uv run python -m incidentpilot.workflow.run <bundle_id> [--incident-id ID] [--resume]
+
+`--resume` continues the saved run with that incident id from its last checkpoint.
 
 Reads the bundle only through the MCP servers (named and logged as `replay`), never its label.
 """
@@ -30,6 +32,8 @@ BUNDLES = ROOT / "datasets" / "output" / "bundles"
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("bundle_id")
+    parser.add_argument("--incident-id", default=f"replay-{uuid.uuid4().hex[:8]}")
+    parser.add_argument("--resume", action="store_true")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -42,7 +46,7 @@ def main() -> None:
     store = QdrantStore(knowledge.qdrant_url, knowledge.qdrant_collection)
     alert = Alert.from_webhook(json.loads((bundle / "alert.json").read_text(encoding="utf-8")))
     start = IncidentState(
-        incident_id=f"replay-{uuid.uuid4().hex[:8]}",
+        incident_id=args.incident_id,
         source="replay",
         bundle_id=args.bundle_id,
         alert=alert,
@@ -52,7 +56,9 @@ def main() -> None:
         with postgres_checkpointer(settings) as saver:
             graph = build_graph(agents, settings, saver)
             config: RunnableConfig = {"configurable": {"thread_id": start.incident_id}}
-            final = IncidentState.model_validate(graph.invoke(start, config))
+            final = IncidentState.model_validate(
+                graph.invoke(None if args.resume else start, config)
+            )
     finally:
         llm.close()
         store.close()

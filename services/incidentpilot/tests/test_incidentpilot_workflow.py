@@ -2,17 +2,13 @@
 
 import json
 from collections import Counter
-from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
-from uuid import uuid4
 
 import pytest
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.memory import InMemorySaver
-from psycopg import Connection, sql
-from pydantic import BaseModel, SecretStr, ValidationError
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import BaseModel, ValidationError
 
 from incidentpilot.workflow.checkpoint import SERIALIZER, postgres_checkpointer
 from incidentpilot.workflow.graph import Agents, build_graph
@@ -25,6 +21,7 @@ from incidentpilot.workflow.state import (
     IncidentState,
     RemediationProposal,
     RuledOut,
+    TimelineEvent,
     Triage,
     Verification,
 )
@@ -254,28 +251,6 @@ def test_checkpoint_serializer_refuses_classes_outside_the_state() -> None:
     assert not isinstance(restored, Unlisted)
 
 
-class _Admin(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
-    postgres_user: str = "incidentpilot"
-    postgres_password: SecretStr = SecretStr("")
-
-
-@pytest.fixture
-def postgres_settings() -> Iterator[WorkflowSettings]:
-    """A throwaway schema on the real Postgres, dropped afterwards."""
-    admin = _Admin()
-    settings = WorkflowSettings(
-        incidentpilot_db_user=admin.postgres_user,
-        incidentpilot_db_password=admin.postgres_password,
-        workflow_schema=f"workflow_test_{uuid4().hex[:8]}",
-    )
-    schema = sql.Identifier(settings.workflow_schema)
-    with Connection.connect(settings.conninfo(), autocommit=True) as conn:
-        conn.execute(sql.SQL("CREATE SCHEMA {}").format(schema))
-        yield settings
-        conn.execute(sql.SQL("DROP SCHEMA {} CASCADE").format(schema))
-
-
 def test_run_resumes_from_the_postgres_checkpoint_after_a_crash(
     postgres_settings: WorkflowSettings,
 ) -> None:
@@ -301,3 +276,14 @@ def test_run_resumes_from_the_postgres_checkpoint_after_a_crash(
     assert fake.calls["diagnose"] == 1
     assert state.outcome == "resolved"
     assert _nodes(state)[:3] == ["triage", "investigate", "retrieve_knowledge"]
+
+
+def test_a_node_that_writes_its_own_note_gets_one_timeline_entry() -> None:
+    def remember(state: IncidentState) -> dict[str, Any]:
+        return {"timeline": [TimelineEvent(node="remember", note="not stored")]}
+
+    graph = build_graph(FakeAgents().agents(), WorkflowSettings(_env_file=None), remember=remember)
+    state = IncidentState.model_validate(graph.invoke(_start()))
+    assert [(e.node, e.note) for e in state.timeline if e.node == "remember"] == [
+        ("remember", "not stored")
+    ]

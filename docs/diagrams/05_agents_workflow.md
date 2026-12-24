@@ -1,7 +1,7 @@
 # Phase 5: LangGraph agents and memory
 
 Sources: `services/incidentpilot/src/incidentpilot/llm.py`, `.../workflow/`, decisions 13, 43, 46, 47.
-Status: 5.0, 5.1 and 5.2 built; the API and long-term memory (5.3) planned.
+Status: built (5.0-5.3).
 
 ## 1. The incident workflow graph (built, 5.1)
 
@@ -186,19 +186,50 @@ sequenceDiagram
     Note over C: later steps see only ids and summaries
 ```
 
-## 8. Long-term memory and the API (planned, 5.3)
+## 8. From an alert to an incident: the API (built, 5.3)
 
 ```mermaid
-flowchart LR
-    AM["Alertmanager"] -- "POST /alerts" --> API["IncidentPilot API :8000"]
-    API --> RUN["start the workflow"]
-    UI["dashboard / curl"] -- "GET /incidents, /incidents/{id}" --> API
-    RUN --> DONE{"resolved, approved<br/>and verified?"}
-    DONE -- yes --> FLAG{"long-term writes enabled?<br/>(off for every evaluation run)"}
-    FLAG -- yes --> PG[("Postgres: resolution")]
-    FLAG -- yes --> QD[("Qdrant: summary as<br/>verified_resolution")]
-    DONE -- no --> SKIP["not stored"]
+sequenceDiagram
+    participant AM as Alertmanager
+    participant API as IncidentPilot API :8000
+    participant DB as Postgres workflow schema
+    participant W as Background worker (one at a time)
+    participant G as LangGraph workflow (live)
+    AM->>API: POST /alerts (webhook)
+    loop each alert in the payload
+        alt resolved, or this firing episode already has an incident
+            API-->>AM: ignored
+        else new firing episode
+            API->>DB: insert into incidents (status queued)
+            API->>W: queue the incident
+        end
+    end
+    API-->>AM: 202 created ids
+    W->>DB: status running
+    W->>G: run with live MCP tools
+    G->>DB: checkpoint after every step
+    W->>DB: status done or failed, outcome
+    Note over API,DB: GET /incidents lists the index, GET /incidents/{id} reads the latest checkpoint
+```
 
-    classDef planned fill:#eeeeee,stroke:#888,stroke-dasharray: 5 5,color:#000
-    class API,RUN,DONE,FLAG,PG,QD,SKIP planned
+## 9. Long-term memory (built, 5.3)
+
+A code step after the report. It stores a resolution only when every condition holds, so evaluation and
+replay runs can never write memory. Approvals arrive in Phase 6, so nothing is stored before then.
+
+```mermaid
+flowchart TD
+    REP["report"] --> REM{"remember"}
+    REM -- "writes switched off<br/>(always for evaluation)" --> NO["not stored"]
+    REM -- "replay incident" --> NO
+    REM -- "outcome not resolved" --> NO
+    REM -- "not approved" --> NO
+    REM -- "recovery not observed" --> NO
+    REM -- "all conditions met" --> PG[("Postgres<br/>workflow.resolutions")]
+    REM -- "all conditions met" --> QD[("Qdrant chunk<br/>verified_resolution, split live")]
+    QD --> LATER["later investigations find it<br/>next to history reports"]
+    PG --> REBUILD["an index rebuild re-adds it<br/>from Postgres"]
+
+    classDef boundary fill:#fde2e2,stroke:#c0392b,color:#000
+    class REM boundary
 ```

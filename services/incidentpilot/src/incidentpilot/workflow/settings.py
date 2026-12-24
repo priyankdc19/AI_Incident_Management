@@ -17,6 +17,11 @@ class WorkflowSettings(BaseSettings):
     # Phase 6's harness adds the per-incident limits.
     investigation_max_turns: int = Field(default=8, ge=1)
     investigation_max_tool_calls: int = Field(default=10, ge=1)
+    # Long-term memory writes; the evaluation runner always turns them off (Phase 7).
+    long_term_memory_writes: bool = True
+    mcp_base_url: str = "http://127.0.0.1:8010"
+    api_host: str = "127.0.0.1"
+    api_port: int = 8000
 
     postgres_host: str = "127.0.0.1"
     postgres_port: int = 5432

@@ -7,7 +7,7 @@ from typing import cast
 import pytest
 
 from incidentpilot.knowledge.documents import NotHistoryError, history_chunks, runbook_chunks
-from incidentpilot.knowledge.retrieve import Hit, IncidentContext, Retriever, fuse
+from incidentpilot.knowledge.retrieve import PAST, Hit, IncidentContext, Retriever, fuse
 from incidentpilot.knowledge.runbooks import load
 from incidentpilot.knowledge.store import Filters, QdrantStore, ScoredPayload, _filter
 from incidentpilot.llm import ChatResult, EmbeddingResult, LLMClient
@@ -69,7 +69,7 @@ class FakeStore:
 
     def search(self, vector: list[float], filters: Filters, limit: int) -> list[ScoredPayload]:
         self.calls.append(filters)
-        kind = filters["source_type"]
+        kind = "history_report" if filters["source_type"] == PAST else filters["source_type"]
         count = self.history if kind == "history_report" else 2
         if kind == "history_report" and "service" in filters:
             count = min(count, 3)
@@ -126,15 +126,15 @@ def test_plain_mode_calls_no_model_and_uses_no_filter() -> None:
     knowledge = _retriever(llm, store).retrieve(CONTEXT, "plain")
     assert llm.prompts == []
     assert knowledge.filters == {}
-    assert store.calls[0] == {"source_type": "history_report"}
+    assert store.calls[0] == {"source_type": PAST}
     assert len(knowledge.history) == 5 and len(knowledge.runbook) == 2
 
 
 def test_filter_is_dropped_when_too_few_reports_match() -> None:
     store = FakeStore()
     knowledge = _retriever(FakeLLM({}), store).retrieve(CONTEXT, "filtered")
-    assert {"source_type": "history_report", "service": "demo-api"} in store.calls
-    assert {"source_type": "history_report"} in store.calls
+    assert {"source_type": PAST, "service": "demo-api"} in store.calls
+    assert {"source_type": PAST} in store.calls
     assert len(knowledge.history) == 5
 
 

@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "IncidentPilot AI (System B) — agents, harness, RAG, API, evaluation"
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "fastapi>=0.168.3",
     "httpx>=0.29.0",
     "incident-catalog",
     "langchain-core>=1.9.6",
@@ -13,9 +14,11 @@ dependencies = [
     "langgraph-checkpoint-postgres>=3.3.0",
     "mcp>=2.4.1",
     "mcp-servers",
+    "psycopg-pool>=3.3.4",
     "psycopg[binary]>=3.3.10",
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.4",
+    "uvicorn>=0.58.0",
 ]
 
 [build-system]

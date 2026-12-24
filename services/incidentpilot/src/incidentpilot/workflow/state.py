@@ -31,7 +31,11 @@ class Alert(BaseModel):
     @classmethod
     def from_webhook(cls, payload: dict[str, Any]) -> "Alert":
         """The first firing alert of a webhook payload."""
-        alert = next(a for a in payload["alerts"] if a["status"] == "firing")
+        return cls.from_alertmanager(next(a for a in payload["alerts"] if a["status"] == "firing"))
+
+    @classmethod
+    def from_alertmanager(cls, alert: dict[str, Any]) -> "Alert":
+        """One entry of a webhook's `alerts` list."""
         labels, annotations = alert["labels"], alert.get("annotations", {})
         return cls(
             name=labels["alertname"],
