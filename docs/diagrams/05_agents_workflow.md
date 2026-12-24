@@ -1,7 +1,7 @@
 # Phase 5: LangGraph agents and memory
 
 Sources: `services/incidentpilot/src/incidentpilot/llm.py`, `.../workflow/`, decisions 13, 43, 46, 47.
-Status: 5.0 and 5.1 built; agents (5.2) and the API and long-term memory (5.3) planned.
+Status: 5.0, 5.1 and 5.2 built; the API and long-term memory (5.3) planned.
 
 ## 1. The incident workflow graph (built, 5.1)
 
@@ -64,6 +64,7 @@ classDiagram
         escalation_reason
         outcome
         timeline: list of TimelineEvent (added to)
+        llm_calls: model, tokens, cost per call (added to)
     }
     class Evidence {
         id
@@ -120,7 +121,7 @@ sequenceDiagram
 
 ```mermaid
 flowchart LR
-    AG["agents (5.2)"] --> CM["chat_model()"]
+    AG["agents"] --> CM["chat_model()"]
     KB["knowledge search (Phase 4)"] --> LC["LLMClient<br/>text in, text + cost out"]
     LC --> CM
     CM --> OAI["ChatOpenAI adapter"] --> OR["OpenRouter<br/>openai/gpt-6-luna"]
@@ -129,31 +130,63 @@ flowchart LR
     NOTE["adapter retries off:<br/>the Phase 6 harness owns retries"] -.-> CM
 ```
 
-## 6. What each agent sees (planned, 5.2)
+## 6. What each agent sees (built, 5.2)
 
 Each step gets a context built for it, not the whole state. The fixed part of each prompt comes first and is
-identical across calls so the provider can cache it; the changing part comes last (decision 43).
+identical across calls so the provider can cache it; the changing part comes last (decision 43). Everything that
+does not come from our own code is fenced as untrusted data (decision 35).
 
 ```mermaid
 flowchart LR
     subgraph PROMPT["one agent call"]
-        FIXED["fixed part (cached)<br/>versioned prompt prompts/agent/vN.md,<br/>tool descriptions, output schema"]
-        CHANGING["changing part<br/>alert, evidence ids with<br/>one-line summaries,<br/>untrusted text fenced"]
+        FIXED["fixed part (cached)<br/>prompts/agent/v1.md,<br/>shared untrusted-data rule,<br/>output JSON schema<br/>(remediation: action catalog)"]
+        CHANGING["changing part<br/>alert, evidence ids with<br/>one-line summaries,<br/>knowledge snippets,<br/>all inside untrusted blocks"]
         FIXED --> CHANGING
     end
-    CHANGING --> MODEL["agent model"] --> PARSE{"output parses<br/>into the Pydantic model?"}
+    CHANGING --> MODEL["agent model<br/>(JSON mode)"] --> PARSE{"valid JSON for the<br/>Pydantic model, and<br/>code checks pass?"}
     PARSE -- yes --> STATE["update the state"]
-    PARSE -- "no, first time" --> RETRY["retry once"] --> MODEL
+    PARSE -- "no, first time:<br/>problems sent back" --> MODEL
     PARSE -- "no, again" --> ESC["escalation_reason set"]
-
-    classDef planned fill:#eeeeee,stroke:#888,stroke-dasharray: 5 5,color:#000
-    class FIXED,CHANGING,MODEL,PARSE,STATE,RETRY,ESC planned
 ```
 
-Tool allowlists (enforced in Phase 6): triage none; investigation metrics, logs, platform; knowledge Qdrant only;
-diagnosis none; remediation `list_actions`; verification metrics, logs, platform.
+Code checks: the diagnosis may cite only evidence ids and knowledge citations that exist; the proposal must be a
+catalog action with valid parameters.
 
-## 7. Long-term memory and the API (planned, 5.3)
+| Agent | Model? | Tools (allowlist) | Sees |
+|---|---|---|---|
+| triage | yes | none | the alert |
+| investigation | yes, tool-calling loop | metrics, logs, platform | alert, triage, earlier evidence summaries, checks the diagnosis asked for |
+| knowledge | yes (Phase 4 retriever) | Qdrant | alert and evidence summaries |
+| diagnosis | yes | none | alert, evidence summaries, knowledge snippets, rounds left |
+| remediation | yes | `list_actions` (read once into the fixed part) | alert, evidence summaries, diagnosis, runbook steps |
+| verification | live only | metrics | alert, proposal, fresh measurements |
+| report | no, written in code | none | the whole state |
+
+## 7. The investigation loop (built, 5.2)
+
+The model chooses the tools; code bounds the loop and records every result as evidence.
+
+```mermaid
+sequenceDiagram
+    participant C as Investigation code
+    participant M as Agent model
+    participant T as MCP tools (live or replay)
+    C->>M: fixed prompt + tool list, then alert and earlier evidence
+    loop at most 8 turns, 10 tool calls
+        M->>C: call tools, e.g. get_endpoint_breakdown
+        alt tool on the allowlist and under the limit
+            C->>T: call_tool
+            T-->>C: result
+            C->>M: "evidence id ev-2" + result fenced as untrusted
+        else not allowed or limit used
+            C->>M: "refused"
+        end
+    end
+    M->>C: finish_investigation: one-line summary per evidence id
+    Note over C: later steps see only ids and summaries
+```
+
+## 8. Long-term memory and the API (planned, 5.3)
 
 ```mermaid
 flowchart LR

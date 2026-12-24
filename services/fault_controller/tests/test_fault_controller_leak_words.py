@@ -146,3 +146,11 @@ def test_runbooks_never_name_a_fault() -> None:
     assert len(texts) == 6
     named = {fault.value for fault in FaultType if any(fault.value in text for text in texts)}
     assert named == set()
+
+
+def test_agent_prompts_have_no_leak_words() -> None:
+    """Agent prompts are agent-visible text: no cause word and no fault name (decision 14)."""
+    prompts = sorted((ROOT / "services" / "incidentpilot" / "prompts").rglob("*.md"))
+    assert len(prompts) >= 10
+    texts = [p.read_text(encoding="utf-8") for p in prompts]
+    assert leaks(texts) == []

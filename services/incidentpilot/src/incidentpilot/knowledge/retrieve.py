@@ -14,6 +14,7 @@ from pydantic import BaseModel, ValidationError
 
 from incidentpilot.knowledge.store import Filters, QdrantStore
 from incidentpilot.llm import ChatResult, LLMClient
+from incidentpilot.untrusted import escape
 
 PROMPTS = Path(__file__).parents[3] / "prompts" / "knowledge"
 PROMPT_VERSIONS = {"rewrite": "v2", "check": "v1", "answer": "v1"}
@@ -98,7 +99,7 @@ Mode = Literal["plain", "filtered", "rewritten", "agentic"]
 
 
 def _fence(context: IncidentContext) -> str:
-    evidence = "\n".join(f"- {line}" for line in context.evidence)
+    evidence = escape("\n".join(f"- {line}" for line in context.evidence))
     return (
         f"Alert: {context.alert} on {context.service}. {context.summary}\n"
         f"<evidence>\n{evidence}\n</evidence>"
@@ -106,7 +107,7 @@ def _fence(context: IncidentContext) -> str:
 
 
 def _snippets(hits: list[Hit]) -> str:
-    rows = [f"[K{n}] ({h.source_type}) {h.snippet}" for n, h in enumerate(hits, start=1)]
+    rows = [f"[K{n}] ({h.source_type}) {escape(h.snippet)}" for n, h in enumerate(hits, start=1)]
     return "<snippets>\n" + "\n\n".join(rows) + "\n</snippets>"
 
 

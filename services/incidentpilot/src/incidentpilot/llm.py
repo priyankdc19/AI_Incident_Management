@@ -84,6 +84,13 @@ def chat_model(
     )
 
 
+def json_mode(model: BaseChatModel) -> Runnable[list[BaseMessage], BaseMessage]:
+    """The model constrained to reply with one JSON object."""
+    if isinstance(model, ChatOllama):
+        return model.bind(format="json")
+    return model.bind(response_format={"type": "json_object"})
+
+
 def usage(message: AIMessage, model: str, latency_seconds: float) -> ChatResult:
     """Text, tokens and cost of one reply; OpenRouter reports the cost in the raw usage."""
     tokens: dict[str, Any] = dict(message.usage_metadata or {})
@@ -127,9 +134,7 @@ class LLMClient:
         messages: list[BaseMessage] = [HumanMessage(prompt)]
         if system:
             messages.insert(0, SystemMessage(system))
-        model: Runnable[list[BaseMessage], BaseMessage] = self._chat
-        if json_object:
-            model = self._chat.bind(response_format={"type": "json_object"})
+        model = json_mode(self._chat) if json_object else self._chat
         start = time.perf_counter()
         try:
             reply = model.invoke(messages)

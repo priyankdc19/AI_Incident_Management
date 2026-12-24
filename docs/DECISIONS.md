@@ -396,3 +396,27 @@ Each entry: date · decision · why · alternatives considered.
     those tables run code in the workflow. Alternatives: let the diagnosis model choose the next step (unbounded and
     hard to test); connect as the Postgres superuser (simpler, breaks least privilege); a separate database
     (more setup for no extra isolation).
+48. **2026-12-24 · Agents: JSON answers checked in code, a tool-calling investigation, fences everywhere.**
+    Six agents in `services/incidentpilot/src/incidentpilot/agents/`, prompts in `prompts/<agent>/v1.md` plus a shared
+    untrusted-data rule (`prompts/shared/untrusted-v1.md`). **Structured output:** JSON mode and Pydantic
+    validation, plus a check in code (diagnosis: every evidence id and citation must exist; remediation: the
+    catalog's own `Proposal` validator); a failure is sent back once with the problems listed, a second failure
+    sets `escalation_reason`. JSON mode rather than provider-side schemas, so the local Ollama fallback works the
+    same way. **Investigation** is a real tool-calling loop: the model chooses among the metrics, logs and
+    platform tools (bound as function specs read from the MCP servers, sorted, so the tool list is part of the
+    cached prefix), at most 8 model turns and 10 tool calls per round, and ends with a `finish_investigation`
+    tool that gives each result a one-line summary. Tool results enter the conversation fenced and in compact
+    JSON; later steps see only ids and summaries (decision 43). A tool outside the allowlist is refused, not
+    called. **Remediation** reads the catalog once through `list_actions` (its only tool) into the fixed prompt
+    part. **Knowledge** is the Phase 4 retriever fed the evidence summaries. **Verification** in replay calls no
+    model and reports recovery as not observed (a recording ends at the alert); live, it re-measures and the
+    model judges. **Report** is written in code, so it cannot add claims. Every model call is recorded in the
+    state (`llm_calls`: agent, prompt version, model id, tokens, cached tokens, cost). Fencing: one module
+    (`incidentpilot.untrusted`) escapes text that would open or close a block; the Phase 4 knowledge prompts now
+    use it too (prompt files unchanged). Prompts pass the leak-word test. First real runs on three dev bundles
+    (replay): $0.0055, $0.014 and $0.0055 per incident (the first took 74 s); prompt caching served up to 60% of the
+    investigation's input by its third turn. Seen for Phase 7 tuning: on a backlog incident the diagnosis named
+    the mechanism (worker concurrency 0) but the proposal was `restore_worker_config` rather than
+    `set_worker_concurrency`. Alternatives: LangChain agent executors (hide the loop the harness must limit,
+    decision 13), provider structured output (not available on the Ollama fallback), a fixed tool sequence as in
+    Phase 4's evaluation (not an investigation), a model-written report (could state what the evidence does not).

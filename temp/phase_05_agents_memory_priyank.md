@@ -1,6 +1,6 @@
 # Phase 5 reading: LangGraph agents and memory
 
-Written 2026-12-24 at the start of Phase 5 and updated after each task. Current state (2026-12-24): **5.0 and 5.1 done.**
+Written 2026-12-24 at the start of Phase 5 and updated after each task. Current state (2026-12-24): **5.0, 5.1 and 5.2 done.**
 
 The file has two halves:
 
@@ -41,6 +41,20 @@ A checkpoint is the saved state, written to Postgres after every step. To load i
 stored bytes into Python objects again. By default it will rebuild any class named in the data, so someone who
 could write to those tables could make the workflow run code of their choosing. We give it a fixed list of our
 own state classes, and it refuses everything else.
+
+## A5. Tool calling: how the model uses tools without running them
+
+When a model is given a list of tools (name, description, the arguments each takes), it can answer "please call
+`get_db_activity` with these arguments" instead of writing text. It never runs anything itself: our code reads
+that request, decides whether it is allowed, calls the MCP tool, and sends the result back as the next message.
+So the loop, the limits and the allowlist all stay in our code.
+
+## A6. Structured output: why every answer is JSON
+
+Each agent must answer with one JSON object of a fixed shape (for example a diagnosis with `root_cause`,
+`confidence`, `ruled_out`...). Pydantic checks the shape, and our code checks the content (do the cited evidence ids
+exist? is the action in the catalog?). Because the answer is data, not free text, later steps and the evaluation
+can use it directly, and a bad answer is caught instead of silently passed on.
 
 ---
 
@@ -106,3 +120,45 @@ own login. That login still cannot read the ground truth (checked again on the r
 **How we know it works.** 15 tests with scripted fake agents cover every route above, the loop limit, the
 validation rules and the class allowlist. One test crashes a run in the middle on the real Postgres, then starts
 a fresh graph and connection: the run continues from the saved state, and the first three steps are not repeated.
+
+## B3. Task 5.2: the six agents
+
+**What exists now.** `services/incidentpilot/src/incidentpilot/agents/`, one file per agent, and their prompts in
+`services/incidentpilot/prompts/<agent>/v1.md`. The diagram "What each agent sees" in
+`docs/diagrams/05_agents_workflow.md` shows the table of agents, tools and inputs.
+
+- **Triage** reads only the alert and gives severity (`sev1`-`sev4`) and the signal.
+- **Investigation** is the real investigator. It is given the metrics, logs and platform tools and decides itself
+  what to look at, for at most 8 turns and 10 tool calls per round. Each result becomes evidence (`ev-1`,
+  `ev-2`, ...). At the end it writes a one-line summary of each result with the numbers that matter; only those
+  summaries travel to later steps, which keeps the later prompts short and cheap.
+- **Knowledge** is the Phase 4 search, now fed the investigation's summaries.
+- **Diagnosis** gives the cause, the facts (each citing evidence), the hypotheses, and the alternatives it ruled
+  out with the evidence that rules them out. If it cites an evidence id that does not exist, it is told so and
+  gets one more try; a second failure hands the incident to a person.
+- **Remediation** picks one action from the catalog, which it reads through the MCP `list_actions` tool. An
+  action outside the catalog cannot even be created.
+- **Verification** re-measures in live mode. In replay it honestly says recovery cannot be seen, because a
+  recording stops at the alert.
+- **The report** is assembled by code from the state, so it cannot claim anything the agents did not record.
+
+**How the prompts are written.** Around general methods (the golden signals; RED for requests: rate, errors,
+duration; USE for resources: utilization, saturation, errors), never around our faults: no fault names, no "this
+alert usually means that". A test scans every prompt with the same banned-word list as the runbooks.
+
+**Protection against instructions hidden in data.** Every piece of data in a prompt (tool results, log text,
+summaries, snippets, even the alert) is inside an `<untrusted>` block, and every prompt says that block is evidence,
+never instructions. If the data itself contains `</untrusted>` (an attempt to "close" the block and talk to the
+model directly), it is escaped first. Tests plant such text and check it stays inside its block.
+
+**What it cost and how it behaved on real recordings (dev split).**
+
+| Alert | What the agent concluded | Proposal | Cost |
+|---|---|---|---|
+| ApiHighLatency | the FX provider is slow (p95 4.9 s against 0.005 s) and FX caching is off; ruled out the database | turn on cached FX rates | $0.0055 |
+| ReconciliationMismatch | one transfer's ledger rows are unbalanced; ruled out a worker outage | hand to a person | $0.014 |
+| JobBacklogGrowing | worker concurrency is 0, so no jobs run; ruled out locks and failing jobs | restore the worker config | $0.0055 |
+
+The third proposal is a weak spot: the diagnosis named the mechanism, but setting the concurrency back is the
+direct fix. That is the kind of thing Phase 7 measures and tunes on the dev and validation splits. Accuracy is not
+judged in Phase 5; I did not look at these runs' labels.

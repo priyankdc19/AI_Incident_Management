@@ -1,0 +1,36 @@
+"""Assemble the six agents and the report step into the workflow's `Agents`."""
+
+from langchain_core.language_models import BaseChatModel
+
+from incidentpilot.agents.diagnosis import DiagnosisAgent
+from incidentpilot.agents.investigation import InvestigationAgent
+from incidentpilot.agents.knowledge import KnowledgeAgent
+from incidentpilot.agents.remediation import RemediationAgent
+from incidentpilot.agents.report import report
+from incidentpilot.agents.structured import model_name
+from incidentpilot.agents.tools import McpTools
+from incidentpilot.agents.triage import TriageAgent
+from incidentpilot.agents.verification import VerificationAgent
+from incidentpilot.knowledge.retrieve import Retriever
+from incidentpilot.workflow.graph import Agents
+from incidentpilot.workflow.settings import WorkflowSettings
+
+
+def build_agents(
+    model: BaseChatModel, tools: McpTools, retriever: Retriever, settings: WorkflowSettings
+) -> Agents:
+    return Agents(
+        triage=TriageAgent(model),
+        investigate=InvestigationAgent(
+            model,
+            tools,
+            rounds_total=settings.max_investigation_loops + 1,
+            max_turns=settings.investigation_max_turns,
+            max_tool_calls=settings.investigation_max_tool_calls,
+        ),
+        retrieve_knowledge=KnowledgeAgent(retriever, model_name(model)),
+        diagnose=DiagnosisAgent(model, settings.max_investigation_loops),
+        propose_remediation=RemediationAgent(model, tools),
+        verify=VerificationAgent(model, tools),
+        report=report,
+    )

@@ -94,8 +94,15 @@ def _verify(node: Node) -> Node:
         update = node(state)
         if state.proposal is None:
             raise ValueError("verify runs only after a proposal")
-        outcome = outcome_after_verify(state.proposal, update["verification"])
-        reason = "the symptom did not recover" if outcome == "escalated" else None
+        verification: Verification = update["verification"]
+        outcome = outcome_after_verify(state.proposal, verification)
+        reason = None
+        if outcome == "escalated":
+            reason = (
+                "the symptom did not recover"
+                if verification.observed
+                else "recovery cannot be observed in a replay recording"
+            )
         return {**update, "outcome": outcome, "escalation_reason": reason}
 
     return run

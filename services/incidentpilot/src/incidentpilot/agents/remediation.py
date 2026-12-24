@@ -1,0 +1,45 @@
+"""Remediation: one action from the catalog. The catalog comes from the remediation MCP server's
+`list_actions` (its only allowed tool) and sits in the fixed prompt part; anything outside it fails
+validation and is sent back once, then escalated."""
+
+from typing import Any
+
+from langchain_core.language_models import BaseChatModel
+
+from incidentpilot.agents.common import alert_block, evidence_block, gave_up
+from incidentpilot.agents.prompting import compact, fence, system_prompt
+from incidentpilot.agents.structured import ask
+from incidentpilot.agents.tools import McpTools
+from incidentpilot.workflow.state import IncidentState, RemediationProposal
+
+VERSION = "v1"
+
+
+class RemediationAgent:
+    def __init__(self, model: BaseChatModel, tools: McpTools) -> None:
+        self.model = model
+        tools.specs(("remediation",))
+        catalog = tools.call("list_actions", {})
+        if not catalog.ok:
+            raise RuntimeError(f"list_actions failed: {catalog.data}")
+        self.system = (
+            system_prompt("remediation", VERSION, RemediationProposal)
+            + "\n\n## Action catalog\n"
+            + compact(catalog.data)
+        )
+
+    def __call__(self, state: IncidentState) -> dict[str, Any]:
+        if state.diagnosis is None:
+            raise ValueError("remediation runs only after a diagnosis")
+        parts = [alert_block(state), evidence_block(state.evidence)]
+        diagnosis = state.diagnosis.model_dump(exclude={"next_checks", "enough_evidence"})
+        parts.append("## Diagnosis\n" + fence("diagnosis", compact(diagnosis)))
+        if state.knowledge is not None and state.knowledge.runbook:
+            rows = [f"[{h.citation}] {h.snippet}" for h in state.knowledge.runbook]
+            parts.append("## Runbook steps\n" + fence("runbook", "\n\n".join(rows)))
+        user = "\n\n".join(parts)
+        answer = ask(self.model, "remediation", VERSION, self.system, user, RemediationProposal)
+        if answer.value is None:
+            reason = gave_up("remediation", answer.problems)
+            return {"llm_calls": answer.calls, "escalation_reason": reason}
+        return {"llm_calls": answer.calls, "proposal": answer.value}

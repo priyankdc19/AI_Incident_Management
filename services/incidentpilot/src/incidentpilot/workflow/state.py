@@ -54,6 +54,8 @@ class Evidence(BaseModel):
 
     id: str
     tool: str
+    args: dict[str, Any] = Field(default_factory=dict)
+    ok: bool = True
     summary: str
     data: dict[str, Any] = Field(default_factory=dict)
 
@@ -87,6 +89,7 @@ class RemediationProposal(Proposal):
 
     risk: Literal["low", "medium", "high"]
     expected_effect: str
+    rationale: str = ""
     version: int = 1
 
     @property
@@ -95,9 +98,26 @@ class RemediationProposal(Proposal):
 
 
 class Verification(BaseModel):
+    """`observed` is false in replay: a recording cannot show what happens after it ends."""
+
     recovered: bool
+    observed: bool = True
     summary: str
     evidence_ids: list[str] = Field(default_factory=list)
+
+
+class LLMCall(BaseModel):
+    """One model call (or, for knowledge, one retrieval's calls): model id, tokens and cost."""
+
+    agent: str
+    prompt_version: str
+    model: str
+    calls: int = 1
+    prompt_tokens: int = 0
+    cached_tokens: int = 0
+    completion_tokens: int = 0
+    cost_usd: float = 0.0
+    seconds: float = 0.0
 
 
 class TimelineEvent(BaseModel):
@@ -124,6 +144,7 @@ class IncidentState(BaseModel):
     outcome: Outcome | None = None
     report: str | None = None
     timeline: Annotated[list[TimelineEvent], operator.add] = Field(default_factory=list)
+    llm_calls: Annotated[list[LLMCall], operator.add] = Field(default_factory=list)
 
 
 # Every class a checkpoint may contain; the checkpointer refuses to rebuild anything else.
@@ -138,6 +159,7 @@ STATE_TYPES: tuple[type[BaseModel], ...] = (
     RemediationProposal,
     Verification,
     TimelineEvent,
+    LLMCall,
     Knowledge,
     Hit,
     Usage,

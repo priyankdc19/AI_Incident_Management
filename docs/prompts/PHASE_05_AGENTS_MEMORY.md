@@ -82,10 +82,10 @@
 - [x] 5.0 LangChain adapters added; `llm.py` migrated or wrapped; DECISIONS.md updated
 - [x] 5.1 `IncidentState` model + LangGraph graph with conditional edges
 - [x] 5.1b Postgres checkpointer (short-term memory)
-- [ ] 5.2 Triage, investigation, knowledge, diagnosis, remediation, verification agents
-- [ ] 5.2b Versioned prompts in `services/incidentpilot/prompts/`; cache-friendly layout and compact context (decision 43); test that the fixed prefix is identical across calls
-- [ ] 5.2c Diagnosis cites existing evidence ids and lists ruled-out causes; remediation limited to the catalog incl. escalate / no-action
-- [ ] 5.2d Tool and retrieval content fenced as untrusted in every prompt; escaping test passes
+- [x] 5.2 Triage, investigation, knowledge, diagnosis, remediation, verification agents
+- [x] 5.2b Versioned prompts in `services/incidentpilot/prompts/`; cache-friendly layout and compact context (decision 43); test that the fixed prefix is identical across calls
+- [x] 5.2c Diagnosis cites existing evidence ids and lists ruled-out causes; remediation limited to the catalog incl. escalate / no-action
+- [x] 5.2d Tool and retrieval content fenced as untrusted in every prompt; escaping test passes
 - [ ] 5.3 Long-term memory: verified resolutions in Postgres + Qdrant
 - [ ] 5.3b API: `/alerts`, `/incidents`, `/incidents/{id}`
 - [ ] 5.3c Tests: 3 dev bundles end to end (replay), resume after restart, no label access

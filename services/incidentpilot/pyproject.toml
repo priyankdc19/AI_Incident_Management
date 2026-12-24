@@ -11,6 +11,8 @@ dependencies = [
     "langchain-openai>=1.8.11",
     "langgraph>=1.3.6",
     "langgraph-checkpoint-postgres>=3.3.0",
+    "mcp>=2.4.1",
+    "mcp-servers",
     "psycopg[binary]>=3.3.10",
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.4",
@@ -25,3 +27,4 @@ packages = ["src/incidentpilot"]
 
 [tool.uv.sources]
 incident-catalog = { workspace = true }
+mcp-servers = { workspace = true }

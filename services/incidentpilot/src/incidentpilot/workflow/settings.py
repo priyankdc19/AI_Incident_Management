@@ -13,6 +13,10 @@ class WorkflowSettings(BaseSettings):
     # Below this diagnosis confidence the incident goes to a person instead of a proposal.
     # A starting value; Phase 7 tunes it on the validation split.
     escalation_confidence: float = Field(default=0.6, ge=0.0, le=1.0)
+    # One investigation round: model turns and tool calls.
+    # Phase 6's harness adds the per-incident limits.
+    investigation_max_turns: int = Field(default=8, ge=1)
+    investigation_max_tool_calls: int = Field(default=10, ge=1)
 
     postgres_host: str = "127.0.0.1"
     postgres_port: int = 5432
