@@ -346,6 +346,12 @@ Each entry: date · decision · why · alternatives considered.
     shorter than the provider's cache minimum, so the saving grows with Phase 5's longer prompts.
     Alternatives: `qdrant-client` (a dependency for four calls), max-score merging (v1, worse), category
     filters (would hide reports of the same cause under another alert).
+    Update 2026-12-24: re-run after the `api-unavailable.md` redraft and index rebuild: agentic recall@5 78%
+    (43/55, 66%-87%) against 85% before. The redraft is not the cause: the model-free modes are identical,
+    and none of the 10 incidents that changed (7 lost, 3 gained) has the `ApiUnavailable` alert (agentic
+    search uses only the alert's own runbook). It is run-to-run variation in the model-written queries,
+    largest for `dependency_slow` (5/5 then 2/5). Agentic recall on dev is therefore 78-85%; Phase 5 should
+    expect this spread, and Phase 7 measures it on validation.
 45. **2026-12-23 · Runbooks: generated from neutral inputs, leak-reviewed by a second family, checked in code.**
     Six runbooks in `docs/runbooks/`, one per alert, written as decision trees by the history-report generator
     (`mistralai/mistral-5-flash-20261217`, reasoning medium, prompt `runbook-v1`, `scripts/draft_runbooks.py`).

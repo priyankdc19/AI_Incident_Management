@@ -240,6 +240,18 @@ You read the six runbooks after the `api-unavailable.md` redraft. The Qdrant ind
 runbook (42 runbook steps and 77 history reports, 183 s). `.\tasks.ps1 check` (351 tests) and
 `.\tasks.ps1 mcp-check` pass. All three success criteria are met: every MCP tool can be listed and called and
 fails safely on bad input; replay output equals live output; retrieval returns cited documents with recall@5
-reported (85% on dev) and only history reports are indexed. The 85% was measured before the redraft; recall
-counts history reports, not runbooks, so it is not re-run here. The validation split checks it in Phase 7.
+reported and only history reports are indexed.
+
+**Re-run after the redraft (your request, $0.09, 45 min):** agentic recall@5 is now **78%** (43 of 55,
+interval 66%-87%), against 85% before. Is the redraft to blame? No:
+
+- The modes without a model (plain and filtered) give exactly the same results as before, so the search
+  itself and the stored history reports are unchanged.
+- 10 incidents changed (7 lost, 3 gained), and none of them has the `ApiUnavailable` alert. The agentic
+  search uses only the runbook of the incident's own alert, so the redrafted runbook could not touch them.
+- What changed is the model: it writes slightly different search queries on each run. The biggest swing was
+  the slow FX provider (5 of 5 found before, 2 of 5 now).
+
+So the honest figure is "78-85% on dev, depending on the run". Both numbers sit inside each other's 95%
+interval. Phase 5 should expect this spread, and the validation split measures it properly in Phase 7.
 
