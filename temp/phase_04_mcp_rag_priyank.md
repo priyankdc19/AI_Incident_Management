@@ -234,3 +234,12 @@ $0.07. Full report: `datasets/reports/retrieval_dev.md`.
 One honest caveat: we tuned on dev, so 85% is slightly optimistic. The validation split, which we have not
 touched, gives the unbiased number in Phase 7.
 
+## Phase 4 closed (2026-12-24)
+
+You read the six runbooks after the `api-unavailable.md` redraft. The Qdrant index was rebuilt with the new
+runbook (42 runbook steps and 77 history reports, 183 s). `.\tasks.ps1 check` (351 tests) and
+`.\tasks.ps1 mcp-check` pass. All three success criteria are met: every MCP tool can be listed and called and
+fails safely on bad input; replay output equals live output; retrieval returns cited documents with recall@5
+reported (85% on dev) and only history reports are indexed. The 85% was measured before the redraft; recall
+counts history reports, not runbooks, so it is not re-run here. The validation split checks it in Phase 7.
+

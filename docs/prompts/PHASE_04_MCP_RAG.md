@@ -100,4 +100,4 @@
 - [x] 4.3 6 symptom runbooks drafted, leak-reviewed, tool-checked, owner-read; Qdrant collection with metadata
 - [x] 4.3b Query rewriting, filtering, iterative retrieval, citations
 - [x] 4.3c recall@5 on dev split reported; only history reports indexed (test passes)
-- [ ] `.\tasks.ps1 check` passes; STATUS.md updated; one-line log entry added
+- [x] `.\tasks.ps1 check` passes; STATUS.md updated; one-line log entry added
