@@ -444,3 +444,20 @@ Each entry: date · decision · why · alternatives considered.
     Alternatives: run the API in a container (needs host networking for the MCP servers and the model, and
     rebuilds on every change during Phase 5-6), FastAPI background tasks (no limit on concurrent incidents),
     memory written by the report agent (mixes reporting with a guarded write).
+50. **2026-12-24 · Low-confidence escalation records a proposal; Phase 5 closing check.** When the
+    diagnosis is too unsure to act on (confidence below 0.6) or the remediation agent gives up, the
+    `escalate` step now sets the proposal to `escalate_to_human`, with the reason as its rationale. Before,
+    the incident was escalated with no proposal, so a person saw a diagnosis but no decision, and the
+    Phase 5 criterion ("a cited diagnosis and a proposal" for every fault) failed for `bad_feature_flag`
+    (confidence 0.58). Every diagnosed incident now ends with a catalog decision that Phase 6's approval
+    screen can show; an incident that fails before diagnosis still has none. **Closing check**
+    (`scripts/phase5_closing_check.py`): starts the load and the API (memory writes off), then for each
+    fault injects it, waits for the incident Alertmanager opens, waits for the workflow and reverts. It
+    checks structure only; the controller's expected action is printed beside the proposal for
+    information and never reaches IncidentPilot. 11 of 12 passed first time; after this change the
+    re-run of `bad_feature_flag` passed with `set_feature_flag` at 0.80 (so the new path was not exercised
+    live; a unit test covers it). 12 of 12, about one hour, $0.15. 10 of 12 proposals match the
+    expected action; `missing_index` and `transient_spike` were escalated instead (Phase 7). Gap found:
+    an incident whose API process stops mid-run stays `running`; the API should resume unfinished
+    incidents from their checkpoint on start (Phase 6). Alternatives: lower the threshold (hides
+    uncertainty), re-run until it passes (hides the gap).

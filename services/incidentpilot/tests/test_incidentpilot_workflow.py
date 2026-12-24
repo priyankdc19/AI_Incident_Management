@@ -180,6 +180,8 @@ def test_low_confidence_escalates_instead_of_proposing() -> None:
     assert state.outcome == "escalated"
     assert state.escalation_reason is not None
     assert "0.30" in state.escalation_reason
+    assert state.proposal is not None and state.proposal.action == "escalate_to_human"
+    assert "0.30" in state.proposal.rationale
 
 
 def test_an_agent_that_gives_up_escalates_at_once() -> None:
@@ -188,6 +190,7 @@ def test_an_agent_that_gives_up_escalates_at_once() -> None:
     assert _nodes(state) == ["triage", "escalate", "report"]
     assert state.escalation_reason == "triage output did not parse twice"
     assert state.outcome == "escalated"
+    assert state.proposal is None
 
 
 def test_no_action_monitor_skips_approval() -> None:

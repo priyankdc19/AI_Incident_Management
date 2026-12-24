@@ -89,5 +89,5 @@
 - [x] 5.3 Long-term memory: verified resolutions in Postgres + Qdrant
 - [x] 5.3b API: `/alerts`, `/incidents`, `/incidents/{id}`
 - [x] 5.3c Tests: 3 dev bundles end to end (replay), resume after restart, no label access
-- [ ] All 12 live faults produce a cited diagnosis and a proposal
-- [ ] `.\tasks.ps1 check` passes; STATUS.md updated; one-line log entry added
+- [x] All 12 live faults produce a cited diagnosis and a proposal (`docs/phase5_closing_results.md`)
+- [x] `.\tasks.ps1 check` passes; STATUS.md updated; one-line log entry added

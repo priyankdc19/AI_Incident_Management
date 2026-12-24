@@ -81,12 +81,23 @@ def approval_placeholder(state: IncidentState) -> dict[str, Any]:
 
 
 def escalate(state: IncidentState) -> dict[str, Any]:
+    """Hand the incident to a person. A diagnosed incident with no proposal yet (low confidence, or
+    the remediation agent gave up) gets an explicit `escalate_to_human` proposal, so every diagnosed
+    incident ends with a catalog decision a person can review."""
     reason = state.escalation_reason
     if reason is None and state.proposal is not None:
         reason = "the proposal is to hand the incident to a person"
     if reason is None and state.diagnosis is not None:
         reason = f"diagnosis confidence {state.diagnosis.confidence:.2f} is below the threshold"
-    return {"outcome": "escalated", "escalation_reason": reason}
+    update: dict[str, Any] = {"outcome": "escalated", "escalation_reason": reason}
+    if state.diagnosis is not None and state.proposal is None:
+        update["proposal"] = RemediationProposal(
+            action="escalate_to_human",
+            risk="low",
+            expected_effect="a person reviews the evidence and the leading hypothesis",
+            rationale=reason or "",
+        )
+    return update
 
 
 def outcome_after_verify(proposal: RemediationProposal, verification: Verification) -> Outcome:

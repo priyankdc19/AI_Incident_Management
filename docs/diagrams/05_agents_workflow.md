@@ -15,7 +15,7 @@ flowchart TD
     INV --> RK["retrieve_knowledge<br/>agentic RAG"]
     RK --> DIA["diagnose<br/>cause, cited facts, ruled out"]
     DIA -- "not enough evidence,<br/>at most 2 extra rounds" --> INV
-    DIA -- "confidence below 0.6" --> ESC["escalate<br/>hand to a person"]
+    DIA -- "confidence below 0.6" --> ESC["escalate<br/>hand to a person<br/>(records escalate_to_human<br/>if no proposal yet)"]
     DIA -- "confident" --> PRO["propose_remediation<br/>one catalog action"]
     PRO -- "change action" --> APP["approval<br/>(placeholder until Phase 6)"]
     PRO -- "no_action_monitor" --> VER

@@ -1,6 +1,6 @@
 # Phase 5 reading: LangGraph agents and memory
 
-Written 2026-12-24 at the start of Phase 5 and updated after each task. Current state (2026-12-24): **5.0-5.3 done.** Left: the closing check with all 12 live faults.
+Written 2026-12-24 at the start of Phase 5 and updated after each task. Current state (2026-12-24): **Phase 5 closed.** All 12 live faults pass the closing check.
 
 The file has two halves:
 
@@ -199,3 +199,22 @@ That is the correct behaviour when the evidence does not support any cause. Cost
 **Something to tune in Phase 7.** The same latency recording gave "turn on cached FX rates" in one run and "hand to
 a person" (with high confidence) in another. The remediation step escalates more often than it should, and
 answers vary between runs; Phase 7 measures both.
+
+## B5. Closing Phase 5: all 12 faults, live
+
+A script (`scripts/phase5_closing_check.py`) broke the demo app in each of the 12 ways, one at a time, with the
+API running and normal traffic flowing. Each time, Alertmanager noticed the symptom and sent the alert to
+IncidentPilot, which investigated the real system and produced a diagnosis and a proposal; then the script undid
+the fault and waited for the app to be healthy again. The whole run took about an hour and $0.15.
+
+The check asks only whether the shape of the answer is right: the diagnosis points at real evidence, lists the
+causes it ruled out, and ends with an action from the catalog. Whether the action is the right one is Phase 7's
+job, but the script prints the correct answer beside each proposal for us (never for the agents): 10 of 12 match.
+
+The first run had 11 of 12. For the bad feature flag, the agents were only 58% sure, below the 60% bar, so the
+workflow handed the incident to a person, which is correct, but it did not write that down as its decision. Now
+"hand it to a person" is recorded as the proposal whenever confidence is too low, so a reviewer always sees a
+decision. Re-running that fault, the agents were 80% sure and proposed the right fix.
+
+One gap for Phase 6: if the API is stopped in the middle of an incident, the incident stays "running"; the API
+should pick it up again from its saved checkpoint when it restarts.
