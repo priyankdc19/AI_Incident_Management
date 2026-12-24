@@ -27,7 +27,7 @@ will live in `package-lock.json` (Phase 8). Decision numbers refer to `docs/DECI
 - **OpenRouter `openai/gpt-6-luna`**: agent reasoning and tool calling. Key in `.env` only.
 - **Ollama, local**: `qwen3-embedding:0.6b` for embeddings (1024 dimensions); `qwen3:4b` as offline fallback.
 - **Why hybrid:** a 16 GB laptop with an integrated GPU cannot run a strong tool-calling model beside the container stack.
-- `services/incidentpilot/src/incidentpilot/llm.py` is the current thin client (httpx); it is migrated behind LangChain adapters in Phase 5.
+- `services/incidentpilot/src/incidentpilot/llm.py` runs on the LangChain adapters (decision 46): `chat_model()` for agents, `LLMClient` for the knowledge base.
 - **Generator and judge models via OpenRouter** (decision 17): a different model family from the agent (for example
   DeepSeek or Qwen) writes runbooks, history reports and noise text; id pinned in Phase 3 after a cost pilot. No new install.
 

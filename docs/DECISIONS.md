@@ -369,3 +369,14 @@ Each entry: date · decision · why · alternatives considered.
     "up but failing" from "not running" by health scrapes, refused connections and logs that stop). The owner
     noted that `api-unavailable.md` allowed a restart only when logs showed a local fault, which a silent,
     stopped process can never satisfy. Only that runbook was redrafted (accepted first try, $0.0089).
+46. **2026-12-24 · Model access through LangChain adapters; `llm.py` wrapped, not rewritten.**
+    Applies decision 13. `langchain-core` 1.9.6, `langchain-openai` 1.8.11 (`ChatOpenAI` pointed at OpenRouter) and
+    `langchain-ollama` 1.2.0 (`OllamaEmbeddings`, and `ChatOllama` with `qwen3:4b` as the offline fallback of
+    decision 1). Agents get a LangChain chat model from `chat_model()`; `LLMClient` keeps its text-in, text-out
+    interface for the knowledge base, now running on the same adapters, so Phase 4 code is unchanged. Checked live:
+    the request body sent to OpenRouter is the same as before (including `usage.include`, so cost and cached
+    tokens still come back), and embeddings are bit-for-bit identical, so the Qdrant index did not need rebuilding.
+    Adapter retries are off (`max_retries=0`): the Phase 6 harness owns retries so it can count and audit them.
+    Alternatives: rewrite every caller onto LangChain messages (more churn for no gain); keep the httpx client
+    for the knowledge base and add adapters only for agents (two code paths, and Langfuse in Phase 7 would miss
+    the retrieval calls).

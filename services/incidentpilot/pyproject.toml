@@ -5,6 +5,9 @@ description = "IncidentPilot AI (System B) — agents, harness, RAG, API, evalua
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "httpx>=0.29.0",
+    "langchain-core>=1.9.6",
+    "langchain-ollama>=1.2.0",
+    "langchain-openai>=1.8.11",
     "psycopg[binary]>=3.3.10",
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.4",

@@ -1,7 +1,7 @@
 # STATUS — IncidentPilot AI
 
 **Current phase:** Phase 5 — LangGraph agents + memory
-**Next task:** Phase 5 — LangGraph agents + memory, first task (`docs/prompts/PHASE_05_AGENTS_MEMORY.md`), applying decision 43 (prompt cost) and the Phase 6 tool-result cap note from decision 42.
+**Next task:** Phase 5, task 5.1: `IncidentState` model and the LangGraph graph with conditional edges (`docs/prompts/PHASE_05_AGENTS_MEMORY.md`), applying decision 43 (prompt cost) and the tool-result cap note from decision 42.
 
 **Blockers:** none.
 
@@ -26,7 +26,7 @@ Estimates for Phases 2–9 were revised on 2026-12-18 (see log); the phase files
 - [x] **Phase 2 — Fault injection controller** (estimated 1 day, took about 1.5 days) · `PHASE_02_FAULT_INJECTION.md` — tasks 2.1–2.3 done — success criteria met
 - [x] **Phase 3 — Fault campaign + datasets** (1 day + about 20 h of machine time over 2–3 nights; the pilot measured about 38 h) · `PHASE_03_DATASETS.md` — done 2026-12-23; dataset release `dataset-v1`
 - [x] **Phase 4 — MCP servers + Agentic RAG** (1 day) · `PHASE_04_MCP_RAG.md` — done 2026-12-24
-- [ ] **Phase 5 — LangGraph agents + memory** (1–2 days; prompt tuning) · `PHASE_05_AGENTS_MEMORY.md`
+- [ ] **Phase 5 — LangGraph agents + memory** (1–2 days; prompt tuning) · `PHASE_05_AGENTS_MEMORY.md` — 5.0 done
 - [ ] **Phase 6 — Harness + human-in-the-loop** (1 day) · `PHASE_06_HARNESS_HITL.md`
 - [ ] **Phase 7 — Evaluation + Langfuse** (1–2 days + evaluation run time) · `PHASE_07_EVALUATION.md`
 - [ ] **Phase 8 — React dashboard + demo** (1 day) · `PHASE_08_DASHBOARD_DEMO.md`
@@ -67,3 +67,4 @@ Estimates for Phases 2–9 were revised on 2026-12-18 (see log); the phase files
 - 2026-12-23 — Planning: prompt cost choices (decision 43): summarise in code, cache-friendly fixed prompt prefix, compact JSON, evidence ids with one-line summaries between steps; no cheaper per-step model and no AI prompt compression. Phase 5 plan updated. Docs only.
 - 2026-12-23 — 4.3: six runbooks drafted from neutral inputs, leak-reviewed by a second model family and checked in code (decision 45; 6/6 accepted, $0.066). Knowledge module on Qdrant over REST (decision 44): 42 runbook steps and 77 history reports, history split only (stack test checks no dev, validation or test id is indexed). Agentic retrieval scores recall@5 85% (74-92%) on dev, against 56% for a plain search; every answer cited. A first version that merged queries by raw score scored 69%; rank fusion fixed it. Weak: `missing_index` 1/5, `connection_leak` 3/5. Waiting on the owner's read of the runbooks.
 - 2026-12-24 — 4.3 done and Phase 4 closed: owner chose to reword the `api-unavailable.md` restart rule (a stopped service writes no logs); redrafted with prompt `runbook-v2`, accepted first try ($0.0089); owner read all six runbooks. Qdrant index rebuilt (42 runbook steps, 77 history reports). `.\tasks.ps1 check` (351 tests) and `mcp-check` pass. Success criteria met: every tool listed and called over MCP with safe failures and logging, replay equals live, cited retrieval with recall@5 on dev reported (85%, and 78% on a re-run after the redraft: run-to-run model variation, not the redraft, decision 44), only history reports indexed.
+- 2026-12-24 — 5.0 done: LangChain adapters added (`langchain-core`, `langchain-openai`, `langchain-ollama`); `llm.py` wrapped so agents get `chat_model()` (OpenRouter, or `qwen3:4b` locally) and the knowledge base keeps `LLMClient` unchanged (decision 46). Live check: same OpenRouter request body, cost and cached tokens reported, embeddings bit-for-bit identical (no re-index).

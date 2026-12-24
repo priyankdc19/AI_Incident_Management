@@ -2,10 +2,12 @@ import json
 
 import httpx
 import pytest
+from langchain_ollama import ChatOllama
+from langchain_openai import ChatOpenAI
 from pydantic import SecretStr
 from pydantic_settings import SettingsConfigDict
 
-from incidentpilot.llm import LLMClient, LLMError, LLMSettings
+from incidentpilot.llm import LLMClient, LLMError, LLMSettings, chat_model
 
 SECRET = "sk-test-secret"  # noqa: S105
 
@@ -30,7 +32,9 @@ def test_chat_returns_reply_and_sends_bearer_key() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         seen["auth"] = request.headers["authorization"]
         seen["url"] = str(request.url)
-        return httpx.Response(200, json={"choices": [{"message": {"content": "pong"}}]})
+        return httpx.Response(
+            200, json={"choices": [{"message": {"role": "assistant", "content": "pong"}}]}
+        )
 
     result = _client(httpx.MockTransport(handler)).chat("ping")
     assert result.text == "pong"
@@ -72,7 +76,7 @@ def test_embed_connection_error_raises_llm_error() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("refused")
 
-    with pytest.raises(LLMError, match="ConnectError"):
+    with pytest.raises(LLMError, match="Ollama failed"):
         _client(httpx.MockTransport(handler)).embed("hello")
 
 
@@ -88,7 +92,8 @@ def test_chat_json_mode_and_usage_are_passed_through() -> None:
             "cost": 0.0002,
         }
         return httpx.Response(
-            200, json={"choices": [{"message": {"content": "{}"}}], "usage": usage}
+            200,
+            json={"choices": [{"message": {"role": "assistant", "content": "{}"}}], "usage": usage},
         )
 
     result = _client(httpx.MockTransport(handler)).chat("p", system="s", json_object=True)
@@ -100,3 +105,21 @@ def test_chat_json_mode_and_usage_are_passed_through() -> None:
         80,
     )
     assert result.cost_usd == 0.0002
+
+
+def test_chat_model_is_the_agent_model_on_openrouter_without_retries() -> None:
+    model = chat_model(_settings())
+    assert isinstance(model, ChatOpenAI)
+    assert model.model_name == "openai/gpt-6-luna"
+    assert model.max_retries == 0
+
+
+def test_chat_model_without_key_fails() -> None:
+    with pytest.raises(LLMError, match="OPENROUTER_API_KEY"):
+        chat_model(_settings(key=""))
+
+
+def test_local_chat_model_is_the_ollama_fallback() -> None:
+    model = chat_model(_settings(key=""), local=True)
+    assert isinstance(model, ChatOllama)
+    assert model.model == "qwen3:4b"

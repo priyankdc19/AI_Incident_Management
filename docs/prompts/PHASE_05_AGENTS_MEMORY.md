@@ -78,8 +78,8 @@
 - Workflow resumes after a restart; STATUS.md updated.
 
 ## Checklist
-- [ ] Read AGENTS.md, MASTER_PROMPT.md, STATUS.md; confirm Phase 4 is closed
-- [ ] 5.0 LangChain adapters added; `llm.py` migrated or wrapped; DECISIONS.md updated
+- [x] Read AGENTS.md, MASTER_PROMPT.md, STATUS.md; confirm Phase 4 is closed
+- [x] 5.0 LangChain adapters added; `llm.py` migrated or wrapped; DECISIONS.md updated
 - [ ] 5.1 `IncidentState` model + LangGraph graph with conditional edges
 - [ ] 5.1b Postgres checkpointer (short-term memory)
 - [ ] 5.2 Triage, investigation, knowledge, diagnosis, remediation, verification agents
