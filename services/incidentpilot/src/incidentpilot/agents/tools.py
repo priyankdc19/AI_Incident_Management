@@ -1,9 +1,8 @@
 """MCP tool access for agents: the same tools live (HTTP, port 8010) or over a recorded bundle
 (replay).
 
-Each agent sees only the servers on its allowlist (SPEC 5.2). Phase 6's harness adds limits,
-retries and the audit log around `call`; the third-party Prometheus server is not given to any
-agent until the harness caps result sizes (decision 42).
+Agents never use this directly: each wraps it in `harness.gate.StepTools`, which lists and calls
+only the tools on that step's allowlist (SPEC 5.2).
 """
 
 import asyncio
@@ -17,9 +16,6 @@ from mcp import Client
 logger = logging.getLogger(__name__)
 
 Mode = Literal["live", "replay"]
-INVESTIGATION = ("metrics", "logs", "platform")
-VERIFICATION = ("metrics", "logs", "platform")
-REMEDIATION_READ = ("list_actions",)
 
 
 @dataclass(frozen=True)

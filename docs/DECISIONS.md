@@ -461,3 +461,30 @@ Each entry: date · decision · why · alternatives considered.
     an incident whose API process stops mid-run stays `running`; the API should resume unfinished
     incidents from their checkpoint on start (Phase 6). Alternatives: lower the threshold (hides
     uncertainty), re-run until it passes (hides the gap).
+51. **2026-12-25 · Pause and resume for live incidents.** An incident that stops for any reason pauses with
+    its progress saved and continues from its last saved step, instead of failing or starting again. Status
+    `paused` carries a reason and a resume rule: model unavailable, rate-limited or out of daily budget, and
+    tool server down, resume automatically on a back-off (1, 5, 15, then every 30 minutes, or at the budget
+    reset); the incident's cost or token budget and the step limit pause and ask a person, who allows more or
+    hands the incident over (this is how the phase's "escalate to a human" breach rule is met without
+    throwing the work away; the step limit exists to stop runaway loops, so a person decides whether more
+    steps are worth it); approval uses the LangGraph interrupt; a person can pause and resume; after a crash
+    the API resumes queued and running incidents on start. Each investigation turn becomes its own
+    checkpointed step, so a resume repeats at most the one call that was cut off (today the investigation is
+    one step of up to 8 model turns). A resumed live incident records how long it was stopped, diagnosis is
+    told the evidence age, verification always re-checks the live system, and approvals expire, so nothing
+    acts on stale reasoning. Every pause and resume is audited, and nothing continues silently. Built after
+    the harness limits and the approval interrupt (tasks 6.4-6.4c), which are what trigger pauses.
+    Alternatives: escalate or fail on every stop (today's behaviour; loses the work and needs a person for
+    transient problems), retry inside the step (holds a worker for minutes and does not survive a crash).
+52. **2026-12-25 · Tool allowlists per step, by tool name, enforced at call time.** `incidentpilot.harness`
+    holds one allowlist per workflow step (SPEC 5.2): investigation and verification get the ten read
+    tools of the metrics, logs and platform servers, remediation gets `list_actions`, only the execution
+    step (6.2) gets `execute_action`, and triage, knowledge and diagnosis get none. Each agent wraps the MCP
+    client in a `StepTools` gate, which lists only its tools to the model and refuses any other call
+    before it reaches a server. Lists name tools, not servers, so a tool added to a server later is
+    refused until someone allows it; a test checks that the lists name exactly the tools the servers
+    offer. The third-party Prometheus server is on no list. Before, allowlists were by server and only
+    filtered what the model was shown; `call` would run any tool. Alternatives: allowlist by server
+    (too coarse: the remediation server has both `list_actions` and `execute_action`), separate MCP
+    clients per step with their own server sets (same effect, more connections).

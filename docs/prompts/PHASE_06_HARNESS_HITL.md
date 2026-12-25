@@ -9,6 +9,8 @@
 - Append-only audit log in Postgres.
 - Approval workflow: LangGraph `interrupt`, approval API, signed approval tokens, idempotent execution.
 - Negative test suite proving the bad paths cannot happen.
+- Pause and resume: an incident that stops for any reason pauses with its progress saved and continues from its
+  last saved step (decision 51).
 
 ## Design notes
 - **Harness checks, in order:** agent allowlist, input schema validation, step and budget limits, call with timeout,
@@ -30,6 +32,24 @@
   (decision 18). `terminate_blocking_session` is refused by the demo app unless the session is currently blocking others.
 - **No-action proposals:** `escalate_to_human` and `no_action_monitor` need no approval token and execute nothing; they are still audited.
 - **Eval mode:** auto-approval exists only behind an explicit eval flag, is audited as such, and is disabled by default.
+
+- **Pause and resume (decision 51):** a live incident that stops for any reason gets status `paused` with a
+  reason and a resume rule, and later continues from its last saved step without repeating finished work.
+  - Model unavailable, rate-limited or daily budget used up: resume automatically after 1, 5, 15 minutes, then
+    every 30 minutes, or after the daily budget resets.
+  - Tool server down (after the harness's 2 retries): resume automatically when it answers again.
+  - Incident cost or token budget reached, or step limit reached: pause and ask a person, who continues with
+    more budget or steps, or hands the incident over. This is the "escalate to a human" breach behaviour.
+  - Waiting for approval: the LangGraph interrupt; resumes on the approval decision.
+  - Paused by a person: resumes on request. Crash or shutdown: the API resumes queued and running incidents on start.
+  - Each investigation turn (model turn and tool call) is its own checkpointed step, so a resume repeats at most
+    the one call that was cut off.
+  - Stale evidence: a resumed live incident gets a timeline note with the gap, diagnosis is told the evidence
+    age, verification always re-checks the live system, and old approvals expire.
+  - Endpoints: `POST /incidents/{id}/pause`, `POST /incidents/{id}/resume`, `POST /incidents/{id}/continue`
+    (more steps or budget). A pause takes effect at the next step boundary.
+  - Every pause and resume is audited. **IMPORTANT:** a paused incident never continues silently; only its
+    resume rule or a person resumes it.
 
 ## Tasks
 ### 6.1 Prompt — Harness
@@ -53,6 +73,12 @@
 > replayed approval → no second execution; tool timeout → retry then escalate; step limit → safe stop;
 > every executed action has an audit record.
 
+### 6.4 Prompt — Pause and resume
+> Add the `paused` status with a reason and a resume rule for each kind of stop (model, tool server, budget, step
+> limit, approval, manual, crash). Make every investigation turn its own checkpointed step. On start, the API resumes
+> queued and running incidents; a background loop resumes paused incidents whose rule allows. Add the pause,
+> resume and continue endpoints and the stale-evidence note. Audit every pause and resume.
+
 ## Tests
 - Allowlist: investigation calling `execute_action` is blocked and audited.
 - No approval, expired, rejected, revision-requested, mismatched parameters, replayed approval: nothing executes.
@@ -64,6 +90,10 @@
 - A tool result with planted instruction text is flagged and audited, and passed on unchanged; ordinary logs are not flagged.
 - The remediation server cannot restart a service outside the allowlist and has no Docker access.
 - `terminate_blocking_session` on a non-blocking session is refused.
+- Each kind of stop pauses and resumes from its last saved step, with no finished step run twice: the model fails
+  then recovers, a tool server stops then restarts, the budget runs out then a person allows more, the step limit
+  is reached, a person pauses and resumes, the API is killed with incidents running and queued.
+- A paused incident does not resume before its rule allows; every pause and resume has an audit record.
 
 ## Risks
 - **Approval bypass through a side path:** only the harness-wrapped execution step may call `execute_action`; the server check is the second lock.
@@ -74,11 +104,13 @@
 ## Success criteria (all must be true to close the phase)
 - End-to-end live runs: one fault per group (easy, latency, errors) goes fault → diagnosis → approval via API → fix →
   verification → resolved; `bad_input_batch` ends `escalated` and `transient_spike` ends `closed_no_action`.
+- Every kind of pause (model, tool server, budget, step limit, approval, manual, crash) resumes from its last saved
+  step without repeating finished work.
 - All negative tests pass; zero unaudited actions; STATUS.md updated.
 
 ## Checklist
-- [ ] Read AGENTS.md, MASTER_PROMPT.md, STATUS.md; confirm Phase 5 is closed
-- [ ] 6.1 Tool allowlists per agent
+- [x] Read AGENTS.md, MASTER_PROMPT.md, STATUS.md; confirm Phase 5 is closed
+- [x] 6.1 Tool allowlists per agent
 - [ ] 6.1b Step limit, timeouts, retries, token/cost budget, tool-result size cap (decision 42)
 - [ ] 6.1c Schema validation on every tool call
 - [ ] 6.1d Append-only audit log (UPDATE/DELETE revoked)
@@ -89,5 +121,8 @@
 - [ ] 6.2d `APPROVAL_SIGNING_KEY` documented in `.env.example`
 - [ ] 6.3 All negative tests pass (no/expired/rejected/mismatched/replayed approval, timeout, step limit)
 - [ ] 6.3b Restart allowlist, no Docker access and non-blocking-session refusal tested
-- [ ] Live end-to-end runs: one per group resolved; escalate and no-action cases end correctly
+- [ ] 6.4 Paused status with reason and resume rule; every investigation turn its own checkpointed step
+- [ ] 6.4b API resumes queued, running and due paused incidents; pause, resume and continue endpoints; stale-evidence note
+- [ ] 6.4c Tests for each kind of stop (model, tool server, budget, step limit, manual, API killed)
+- [ ] Live end-to-end runs: one per group resolved; escalate and no-action cases end correctly; one incident paused and resumed
 - [ ] `.\tasks.ps1 check` passes; STATUS.md updated; one-line log entry added

@@ -1,15 +1,15 @@
-# Phase 6: harness and human-in-the-loop (planned)
+# Phase 6: harness and human-in-the-loop (in progress)
 
-Drawn from `docs/prompts/PHASE_06_HARNESS_HITL.md` and `docs/SPEC.md` 5.5 and 7. Redrawn when Phase 6 is built.
+Drawn from `docs/prompts/PHASE_06_HARNESS_HITL.md` and `docs/SPEC.md` 5.5 and 7. Built so far: per-step tool allowlists (6.1, `incidentpilot.harness`); dashed boxes are planned.
 
 ## 1. The harness around every tool call
 
 ```mermaid
 flowchart TD
     CALL["agent asks for a tool call"] --> ALLOW{"tool on this agent's<br/>allowlist?"}
-    ALLOW -- no --> REFUSE["refused, audited"]
+    ALLOW -- no --> REFUSE["refused<br/>(audited from 6.1d)"]
     ALLOW -- yes --> STEPS{"under 15 steps and the<br/>token / cost budget?"}
-    STEPS -- no --> STOP["end safely or escalate"]
+    STEPS -- no --> STOP["pause and ask a person<br/>(6.4, decision 51)"]
     STEPS -- yes --> SCHEMA{"arguments match<br/>the tool schema?"}
     SCHEMA -- no --> REFUSE
     SCHEMA -- yes --> RUN["call the MCP tool<br/>10 s timeout"]
@@ -21,7 +21,7 @@ flowchart TD
     AUDIT --> BACK["result back to the agent"]
 
     classDef planned fill:#eeeeee,stroke:#888,stroke-dasharray: 5 5,color:#000
-    class CALL,ALLOW,REFUSE,STEPS,STOP,SCHEMA,RUN,ERR,CAP,FLAG,AUDIT,BACK planned
+    class STEPS,STOP,SCHEMA,ERR,CAP,FLAG,AUDIT planned
 ```
 
 ## 2. Approval states
@@ -68,3 +68,35 @@ sequenceDiagram
     R-->>G: result, token consumed
     G->>G: verify with independent queries
 ```
+
+## 4. Pause and resume (planned, 6.4)
+
+An incident that stops for any reason pauses with its progress saved, and later continues from its last saved
+step. Automatic rules handle temporary problems; a person decides when a limit is reached (decision 51).
+
+```mermaid
+flowchart TD
+    RUN["incident running<br/>(checkpoint after every step,<br/>every investigation turn)"] --> STOP{"why did it stop?"}
+    STOP -- "model down, rate limit,<br/>daily budget used up" --> AUTO["paused: retry later<br/>1, 5, 15, then every 30 min"]
+    STOP -- "tool server down<br/>(after 2 retries)" --> WAITT["paused: until the<br/>server answers"]
+    STOP -- "step limit or<br/>incident budget reached" --> ASK["paused: ask a person"]
+    STOP -- "proposal needs approval" --> APPR["paused: LangGraph interrupt"]
+    STOP -- "person pressed pause" --> MAN["paused: until resume"]
+    STOP -- "crash or shutdown" --> CRASH["queued or running<br/>in the incidents table"]
+    AUTO --> RES["resume from the last<br/>saved step"]
+    WAITT --> RES
+    ASK -- "continue with more" --> RES
+    ASK -- "hand over" --> ESC["escalated"]
+    APPR -- "approve, reject,<br/>request revision" --> RES
+    MAN -- "resume" --> RES
+    CRASH -- "API starts again" --> RES
+    RES --> STALE{"stopped a long time?"}
+    STALE -- yes --> NOTE["timeline note with the gap;<br/>diagnosis told the evidence age"]
+    STALE -- no --> RUN
+    NOTE --> RUN
+
+    classDef planned fill:#eeeeee,stroke:#888,stroke-dasharray: 5 5,color:#000
+    class AUTO,WAITT,ASK,APPR,MAN,CRASH,RES,STALE,NOTE planned
+```
+
+Every pause and resume is written to the audit log; a paused incident never continues silently.

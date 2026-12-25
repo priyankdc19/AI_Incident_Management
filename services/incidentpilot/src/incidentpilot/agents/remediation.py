@@ -9,17 +9,18 @@ from langchain_core.language_models import BaseChatModel
 from incidentpilot.agents.common import alert_block, evidence_block, gave_up
 from incidentpilot.agents.prompting import compact, fence, system_prompt
 from incidentpilot.agents.structured import ask
-from incidentpilot.agents.tools import McpTools
+from incidentpilot.harness.gate import StepTools, Tools
 from incidentpilot.workflow.state import IncidentState, RemediationProposal
 
 VERSION = "v1"
 
 
 class RemediationAgent:
-    def __init__(self, model: BaseChatModel, tools: McpTools) -> None:
+    def __init__(self, model: BaseChatModel, tools: Tools) -> None:
         self.model = model
-        tools.specs(("remediation",))
-        catalog = tools.call("list_actions", {})
+        gate = StepTools(tools, "remediation")
+        gate.specs()
+        catalog = gate.call("list_actions", {})
         if not catalog.ok:
             raise RuntimeError(f"list_actions failed: {catalog.data}")
         self.system = (

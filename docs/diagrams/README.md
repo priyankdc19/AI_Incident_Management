@@ -12,7 +12,7 @@ read them; the text form can be reviewed and changed like code.
 | [03_datasets.md](03_datasets.md) | Phase 3: one campaign run, what a bundle holds, the splits, history reports, the model comparison, the release | built |
 | [04_mcp_rag.md](04_mcp_rag.md) | Phase 4: MCP servers in live and replay mode, untrusted text, runbooks, the knowledge index, agentic retrieval | built |
 | [05_agents_workflow.md](05_agents_workflow.md) | Phase 5: model access, the incident state, the LangGraph workflow, checkpoints and resume, what each agent sees, the investigation loop, the API, long-term memory | built |
-| [06_harness_hitl.md](06_harness_hitl.md) | Phase 6: the harness around every tool call, approval states, execute and verify | planned |
+| [06_harness_hitl.md](06_harness_hitl.md) | Phase 6: the harness around every tool call, approval states, execute and verify, pause and resume | in progress (6.1 built) |
 | [07_evaluation.md](07_evaluation.md) | Phase 7: the offline evaluation runner, baselines and ablations, tracing | planned |
 | [08_dashboard.md](08_dashboard.md) | Phase 8: the React dashboard and the demo | planned |
 | [09_improvement_agent.md](09_improvement_agent.md) | Phase 9 (optional): the improvement loop and its gates | planned |
