@@ -11,6 +11,8 @@ from incidentpilot.agents.structured import model_name
 from incidentpilot.agents.tools import McpTools
 from incidentpilot.agents.triage import TriageAgent
 from incidentpilot.agents.verification import VerificationAgent
+from incidentpilot.harness.limits import Limits
+from incidentpilot.harness.policy import CallPolicy
 from incidentpilot.knowledge.retrieve import Retriever
 from incidentpilot.workflow.graph import Agents
 from incidentpilot.workflow.settings import WorkflowSettings
@@ -19,6 +21,7 @@ from incidentpilot.workflow.settings import WorkflowSettings
 def build_agents(
     model: BaseChatModel, tools: McpTools, retriever: Retriever, settings: WorkflowSettings
 ) -> Agents:
+    policy = CallPolicy.from_settings(settings)
     return Agents(
         triage=TriageAgent(model),
         investigate=InvestigationAgent(
@@ -27,10 +30,12 @@ def build_agents(
             rounds_total=settings.max_investigation_loops + 1,
             max_turns=settings.investigation_max_turns,
             max_tool_calls=settings.investigation_max_tool_calls,
+            policy=policy,
+            limits=Limits.from_settings(settings),
         ),
         retrieve_knowledge=KnowledgeAgent(retriever, model_name(model)),
         diagnose=DiagnosisAgent(model, settings.max_investigation_loops),
-        propose_remediation=RemediationAgent(model, tools),
-        verify=VerificationAgent(model, tools),
+        propose_remediation=RemediationAgent(model, tools, policy),
+        verify=VerificationAgent(model, tools, policy),
         report=report,
     )

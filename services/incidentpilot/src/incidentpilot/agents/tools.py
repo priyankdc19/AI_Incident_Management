@@ -6,22 +6,36 @@ only the tools on that step's allowlist (SPEC 5.2).
 """
 
 import asyncio
+import json
 import logging
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
+import httpx
+import httpx2
 from mcp import Client
 
 logger = logging.getLogger(__name__)
 
 Mode = Literal["live", "replay"]
+TRANSIENT_CODES = frozenset({"timeout", "source_unavailable"})
 
 
 @dataclass(frozen=True)
 class ToolResult:
     ok: bool
     data: dict[str, Any]
+    # a failure worth retrying: the server or its data source did not answer in time
+    transient: bool = False
+
+
+def _transient(error: BaseException) -> bool:
+    if isinstance(error, BaseExceptionGroup):
+        return all(_transient(e) for e in error.exceptions)
+    # the MCP client makes its requests with httpx2
+    transient = TimeoutError | ConnectionError | httpx.TransportError | httpx2.TransportError
+    return isinstance(error, transient)
 
 
 class McpTools:
@@ -72,16 +86,36 @@ class McpTools:
             )
         return specs
 
-    def call(self, tool: str, args: dict[str, Any]) -> ToolResult:
+    def call(self, tool: str, args: dict[str, Any], timeout_s: float | None = None) -> ToolResult:
         server = self._server_of[tool]
-        result = asyncio.run(self._call(server, tool, args))
-        logger.info("tool %s source=%s ok=%s", tool, self.mode, result.ok)
+        try:
+            result = asyncio.run(self._call(server, tool, args, timeout_s))
+        except Exception as error:
+            if not _transient(error):
+                raise
+            result = ToolResult(False, {"error": "the tool server did not answer"}, transient=True)
+        logger.info(
+            "tool %s source=%s ok=%s transient=%s", tool, self.mode, result.ok, result.transient
+        )
         return result
 
-    async def _call(self, server: str, tool: str, args: dict[str, Any]) -> ToolResult:
-        async with Client(self.targets[server]) as client:
+    async def _call(
+        self, server: str, tool: str, args: dict[str, Any], timeout_s: float | None
+    ) -> ToolResult:
+        async with asyncio.timeout(timeout_s), Client(self.targets[server]) as client:
             result = await client.call_tool(tool, args)
         if result.is_error:
             text = " ".join(getattr(c, "text", "") for c in result.content)
-            return ToolResult(ok=False, data={"error": text})
+            return ToolResult(
+                False, {"error": text}, transient=_error_code(text) in TRANSIENT_CODES
+            )
         return ToolResult(ok=True, data=dict(result.structured_content or {}))
+
+
+def _error_code(text: str) -> str | None:
+    """Our servers send failures as {"code": ..., "message": ...}."""
+    try:
+        payload = json.loads(text)
+    except json.JSONDecodeError:
+        return None
+    return payload.get("code") if isinstance(payload, dict) else None

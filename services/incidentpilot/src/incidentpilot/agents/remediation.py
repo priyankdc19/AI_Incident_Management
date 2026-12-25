@@ -10,15 +10,18 @@ from incidentpilot.agents.common import alert_block, evidence_block, gave_up
 from incidentpilot.agents.prompting import compact, fence, system_prompt
 from incidentpilot.agents.structured import ask
 from incidentpilot.harness.gate import StepTools, Tools
+from incidentpilot.harness.policy import CallPolicy
 from incidentpilot.workflow.state import IncidentState, RemediationProposal
 
 VERSION = "v1"
 
 
 class RemediationAgent:
-    def __init__(self, model: BaseChatModel, tools: Tools) -> None:
+    def __init__(
+        self, model: BaseChatModel, tools: Tools, policy: CallPolicy | None = None
+    ) -> None:
         self.model = model
-        gate = StepTools(tools, "remediation")
+        gate = StepTools(tools, "remediation", policy)
         gate.specs()
         catalog = gate.call("list_actions", {})
         if not catalog.ok:

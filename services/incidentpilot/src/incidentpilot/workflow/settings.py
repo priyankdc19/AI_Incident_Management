@@ -14,9 +14,15 @@ class WorkflowSettings(BaseSettings):
     # A starting value; Phase 7 tunes it on the validation split.
     escalation_confidence: float = Field(default=0.6, ge=0.0, le=1.0)
     # One investigation round: model turns and tool calls.
-    # Phase 6's harness adds the per-incident limits.
     investigation_max_turns: int = Field(default=8, ge=1)
     investigation_max_tool_calls: int = Field(default=10, ge=1)
+    # Harness limits (Phase 6.1b): per incident, and per tool call.
+    harness_max_steps: int = Field(default=15, ge=1)
+    harness_max_tokens: int = Field(default=300_000, ge=1)
+    harness_max_cost_usd: float = Field(default=0.05, gt=0)
+    harness_tool_timeout_s: float = Field(default=12.0, gt=0)
+    harness_tool_retries: int = Field(default=2, ge=0)
+    harness_result_max_chars: int = Field(default=16_000, ge=1_000)
     # Long-term memory writes; the evaluation runner always turns them off (Phase 7).
     long_term_memory_writes: bool = True
     mcp_base_url: str = "http://127.0.0.1:8010"

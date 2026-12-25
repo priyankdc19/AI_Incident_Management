@@ -1,7 +1,7 @@
 # STATUS — IncidentPilot AI
 
 **Current phase:** Phase 6 — Harness + human-in-the-loop
-**Next task:** 6.1b Step limit, timeouts, retries, token and cost budget, tool-result size cap (`PHASE_06_HARNESS_HITL.md`). Pause and resume is planned as 6.4-6.4c (decision 51).
+**Next task:** 6.1c Schema validation on every tool call (`PHASE_06_HARNESS_HITL.md`). Pause and resume is planned as 6.4-6.4c (decision 51).
 
 **Blockers:** none.
 
@@ -27,7 +27,7 @@ Estimates for Phases 2–9 were revised on 2026-12-18 (see log); the phase files
 - [x] **Phase 3 — Fault campaign + datasets** (1 day + about 20 h of machine time over 2–3 nights; the pilot measured about 38 h) · `PHASE_03_DATASETS.md` — done 2026-12-23; dataset release `dataset-v1`
 - [x] **Phase 4 — MCP servers + Agentic RAG** (1 day) · `PHASE_04_MCP_RAG.md` — done 2026-12-24
 - [x] **Phase 5 — LangGraph agents + memory** (1–2 days; prompt tuning) · `PHASE_05_AGENTS_MEMORY.md` — done 2026-12-24
-- [ ] **Phase 6 — Harness + human-in-the-loop** (3 days; about 26 h of work) · `PHASE_06_HARNESS_HITL.md` — 6.1 done
+- [ ] **Phase 6 — Harness + human-in-the-loop** (3 days; about 26 h of work) · `PHASE_06_HARNESS_HITL.md` — 6.1, 6.1b done
 - [ ] **Phase 7 — Evaluation + Langfuse** (1–2 days + evaluation run time) · `PHASE_07_EVALUATION.md`
 - [ ] **Phase 8 — React dashboard + demo** (1 day) · `PHASE_08_DASHBOARD_DEMO.md`
 - [ ] **Phase 9 — Improvement agent (optional)** (1 day) · `PHASE_09_IMPROVEMENT_AGENT.md`
@@ -75,3 +75,4 @@ Estimates for Phases 2–9 were revised on 2026-12-18 (see log); the phase files
 - 2026-12-24 — Phase 5 closed: `scripts/phase5_closing_check.py` injected all 12 live faults with the API running (alerts through Alertmanager, live MCP tools, memory writes off); 11 of 12 passed first time, `bad_feature_flag` stopped at confidence 0.58 with no proposal. Low-confidence escalations now record an explicit `escalate_to_human` proposal (decision 50); the re-run of `bad_feature_flag` passed (`set_feature_flag`, 0.80). 12 of 12 pass, $0.15 in total; 10 of 12 proposals match the controller's answer (information only, Phase 7 measures accuracy). Results in `docs/phase5_closing_results.md`.
 - 2026-12-25 — Phase 6 planned: added pause and resume for live incidents (tasks 6.4-6.4c, decision 51) and a success criterion that every kind of pause resumes from its last saved step; estimated about 26 hours of work. Docs only.
 - 2026-12-25 — 6.1 done: per-step tool allowlists by tool name in `incidentpilot.harness`, enforced at call time by a `StepTools` gate in every agent (before, only the model's tool list was filtered); only the execution step may call `execute_action`; a test checks the lists against the real servers' tools (decision 52).
+- 2026-12-25 — 6.1b done: per-incident limits checked before each agent step (15 workflow steps, 300k tokens, $0.05; budget also between investigation turns), per-call timeout (12 s client, 10 s server), 2 retries for transient failures only, results cut to 16,000 characters with a note; a breach or a tool still failing hands the incident to a person with the reason (decision 53). Found that the MCP client uses `httpx2`; added as a direct dependency.

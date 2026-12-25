@@ -488,3 +488,23 @@ Each entry: date · decision · why · alternatives considered.
     filtered what the model was shown; `call` would run any tool. Alternatives: allowlist by server
     (too coarse: the remediation server has both `list_actions` and `execute_action`), separate MCP
     clients per step with their own server sets (same effect, more connections).
+53. **2026-12-25 · Harness limits: what a step is, and the defaults.** The SPEC's "15 steps per incident"
+    counts runs of workflow steps (triage, an investigation round, knowledge, diagnose, propose, approval,
+    execute, verify), checked before each agent step. The longest legitimate incident is 14 (triage, three
+    investigation rounds of three steps, then propose, approval, execute and verify), so the limit of 15
+    leaves one spare and stops only runaway loops,
+    such as revision requests sent back to the proposal again and again. Counting tool calls instead would
+    have stopped half of the Phase 5 live incidents, which used up to 32; tool calls stay bounded by the
+    per-round cap and the budget. Budget per incident: 300,000 tokens and $0.05, about twice the largest of
+    the 18 live incidents so far (151,000 tokens, $0.018); also checked between investigation turns, the
+    biggest spender. Per tool call: the MCP server stops a tool after 10 s and the client waits 12 s for
+    that reply; up to 2 retries, with a 1 and 2 s pause, only for transient failures (a timeout, a data
+    source that did not answer, a server that cannot be reached), never for bad input or a refusal.
+    Results are cut to 16,000 characters with a note before any model sees them (decision 42); that keeps
+    95% of results whole (median 1,100 characters) and cuts only large PromQL answers (up to 44,000). A
+    breach, or a tool still failing after its retries, stops the run before the next step and hands the
+    incident to a person with the reason in the timeline; 6.4 turns this into a pause a person can continue
+    (decision 51). The MCP client makes its requests with `httpx2`, so it is now a direct dependency of
+    IncidentPilot and its connection errors count as transient. Settings: `HARNESS_*` in `.env.example`.
+    Alternatives: step = tool call (stops normal investigations), step = model call (9-23 per incident,
+    no natural ceiling), retry every failure (repeats calls that can never succeed).

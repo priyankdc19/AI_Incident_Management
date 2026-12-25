@@ -16,6 +16,8 @@ from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 
+from incidentpilot.harness.limits import Limits
+from incidentpilot.harness.policy import ToolUnavailableError
 from incidentpilot.workflow.settings import WorkflowSettings
 from incidentpilot.workflow.state import (
     IncidentState,
@@ -59,6 +61,24 @@ def _timed(name: str, node: Node) -> Node:
         else:
             events.append(TimelineEvent(node=name, seconds=seconds))
         return {**update, "timeline": events}
+
+    return run
+
+
+def _guarded(name: str, node: Node, limits: Limits) -> Node:
+    """The harness around an agent step: no step past the step limit or budget, and a tool that
+    stays unavailable after its retries stops the run. Either way the incident goes to a person
+    with the reason; nothing continues silently."""
+
+    def run(state: IncidentState) -> dict[str, Any]:
+        reason = limits.breach(state)
+        if reason is None:
+            try:
+                return node(state)
+            except ToolUnavailableError as error:
+                reason = str(error)
+        note = TimelineEvent(node=name, note=f"stopped: {reason}")
+        return {"escalation_reason": reason, "timeline": [note]}
 
     return run
 
@@ -165,12 +185,17 @@ def build_graph(
     checkpointer: BaseCheckpointSaver[Any] | None = None,
     remember: Node | None = None,
 ) -> CompiledStateGraph[IncidentState, None, IncidentState, IncidentState]:
+    limits = Limits.from_settings(settings)
+
+    def step(name: str, node: Node) -> Node:
+        return _timed(name, _guarded(name, node, limits))
+
     graph = StateGraph(IncidentState)
-    graph.add_node("triage", _timed("triage", agents.triage))
-    graph.add_node("investigate", _timed("investigate", _investigate(agents.investigate)))
-    graph.add_node("retrieve_knowledge", _timed("retrieve_knowledge", agents.retrieve_knowledge))
-    graph.add_node("diagnose", _timed("diagnose", agents.diagnose))
-    graph.add_node("propose_remediation", _timed("propose_remediation", agents.propose_remediation))
+    graph.add_node("triage", step("triage", agents.triage))
+    graph.add_node("investigate", step("investigate", _investigate(agents.investigate)))
+    graph.add_node("retrieve_knowledge", step("retrieve_knowledge", agents.retrieve_knowledge))
+    graph.add_node("diagnose", step("diagnose", agents.diagnose))
+    graph.add_node("propose_remediation", step("propose_remediation", agents.propose_remediation))
     graph.add_node("approval", approval_placeholder)
     graph.add_node("verify", _timed("verify", _verify(agents.verify)))
     graph.add_node("escalate", _timed("escalate", escalate))

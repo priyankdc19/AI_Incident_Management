@@ -16,6 +16,8 @@ from incidentpilot.agents.common import alert_block, evidence_block
 from incidentpilot.agents.prompting import compact, fence, system_prompt
 from incidentpilot.agents.structured import model_name, record
 from incidentpilot.harness.gate import StepTools, Tools
+from incidentpilot.harness.limits import Limits
+from incidentpilot.harness.policy import CallPolicy
 from incidentpilot.workflow.state import Evidence, IncidentState, LLMCall, TimelineEvent
 
 VERSION = "v1"
@@ -51,8 +53,11 @@ class InvestigationAgent:
         rounds_total: int,
         max_turns: int,
         max_tool_calls: int,
+        policy: CallPolicy | None = None,
+        limits: Limits | None = None,
     ) -> None:
-        self.tools, self.rounds_total = StepTools(tools, "investigation"), rounds_total
+        self.tools = StepTools(tools, "investigation", policy)
+        self.rounds_total, self.limits = rounds_total, limits or Limits()
         self.max_turns, self.max_tool_calls = max_turns, max_tool_calls
         specs = self.tools.specs()
         self.model = model
@@ -82,7 +87,11 @@ class InvestigationAgent:
         found: list[Evidence] = []
         notes: dict[str, str] | None = None
         used = 0
+        stopped: str | None = None
         for _ in range(self.max_turns):
+            stopped = self.limits.budget_breach([*state.llm_calls, *calls])
+            if stopped:
+                break
             start = time.perf_counter()
             reply = self.bound.invoke(messages)
             if not isinstance(reply, AIMessage):
@@ -118,7 +127,10 @@ class InvestigationAgent:
         for evidence in found:
             evidence.summary = (notes or {}).get(evidence.id) or evidence.summary
         update: dict[str, Any] = {"evidence": found, "llm_calls": calls}
-        if notes is None:
+        if stopped:
+            update["escalation_reason"] = stopped
+            update["timeline"] = [TimelineEvent(node="investigate", note=f"stopped: {stopped}")]
+        elif notes is None:
             note = f"turn limit reached after {used} tool calls; summaries are truncated results"
             update["timeline"] = [TimelineEvent(node="investigate", note=note)]
         return update

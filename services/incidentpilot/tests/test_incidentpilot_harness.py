@@ -1,4 +1,5 @@
-"""The harness: per-step tool allowlists, checked against the real MCP servers."""
+"""The harness: per-step tool allowlists, checked against the real MCP servers; timeouts, retries,
+the result cap and the budget."""
 
 import json
 from pathlib import Path
@@ -6,10 +7,13 @@ from typing import Any
 
 import pytest
 
-from incidentpilot.agents.tools import McpTools, Mode, ToolResult
+from incidentpilot.agents.tools import TRANSIENT_CODES, McpTools, Mode, ToolResult, _error_code
 from incidentpilot.harness.allowlist import ALLOWED, READ_TOOLS, Step
 from incidentpilot.harness.gate import StepTools
+from incidentpilot.harness.limits import Limits
+from incidentpilot.harness.policy import CallPolicy, ToolUnavailableError, cap
 from incidentpilot.knowledge.settings import ROOT
+from incidentpilot.workflow.state import LLMCall
 
 BUNDLES = ROOT / "datasets" / "output" / "bundles"
 
@@ -22,7 +26,7 @@ class FakeTools:
     def specs(self, servers: tuple[str, ...]) -> list[dict[str, Any]]:
         return [{"type": "function", "function": {"name": n}} for n in self.names]
 
-    def call(self, tool: str, args: dict[str, Any]) -> ToolResult:
+    def call(self, tool: str, args: dict[str, Any], timeout_s: float | None = None) -> ToolResult:
         self.called.append(tool)
         return ToolResult(True, {"tool": tool})
 
@@ -69,3 +73,95 @@ def test_a_refusal_names_the_tool_and_keeps_the_mode() -> None:
     assert gate.mode == "live"
     refused = gate.call("execute_action", {"action": "restart_service"})
     assert refused == ToolResult(False, {"error": "refused: execute_action is not allowed here"})
+
+
+class FlakyTools(FakeTools):
+    """Fails transiently a set number of times, then answers; records each timeout it was given."""
+
+    def __init__(self, failures: int, result: ToolResult | None = None) -> None:
+        super().__init__(sorted(READ_TOOLS))
+        self.failures, self.result = failures, result or ToolResult(True, {"p95": 0.05})
+        self.timeouts: list[float | None] = []
+
+    def call(self, tool: str, args: dict[str, Any], timeout_s: float | None = None) -> ToolResult:
+        self.called.append(tool)
+        self.timeouts.append(timeout_s)
+        if len(self.called) <= self.failures:
+            return ToolResult(False, {"error": "timeout"}, transient=True)
+        return self.result
+
+
+FAST = CallPolicy(timeout_s=3.0, retries=2, backoff_s=0.0, max_chars=1_000)
+
+
+def test_transient_failures_are_retried_with_the_timeout() -> None:
+    flaky = FlakyTools(failures=2)
+    result = StepTools(flaky, "investigation", FAST).call("get_service_metrics", {})
+    assert result == ToolResult(True, {"p95": 0.05})
+    assert flaky.called == ["get_service_metrics"] * 3
+    assert flaky.timeouts == [3.0, 3.0, 3.0]
+
+
+def test_a_tool_still_failing_after_two_retries_stops_the_step() -> None:
+    flaky = FlakyTools(failures=3)
+    with pytest.raises(ToolUnavailableError, match="after 3 attempts"):
+        StepTools(flaky, "investigation", FAST).call("get_service_metrics", {})
+    assert len(flaky.called) == 3
+
+
+def test_ordinary_failures_are_not_retried() -> None:
+    bad = ToolResult(False, {"error": '{"code":"invalid_input","message":"unknown service"}'})
+    flaky = FlakyTools(failures=0, result=bad)
+    assert StepTools(flaky, "investigation", FAST).call("get_service_metrics", {}) == bad
+    assert len(flaky.called) == 1
+
+
+def test_large_results_are_cut_with_a_note() -> None:
+    big = ToolResult(True, {"lines": ["x" * 100] * 50})
+    capped = cap(big, 1_000)
+    assert len(capped.data["truncated"]) == 1_000
+    assert "cut from 5" in capped.data["note"] and "to 1000 characters" in capped.data["note"]
+    small = ToolResult(True, {"p95": 0.05})
+    assert cap(small, 1_000) is small
+
+
+def test_real_client_reports_timeouts_and_dead_servers_as_transient() -> None:
+    tools = McpTools.replay(_any_bundle())
+    tools.specs(("metrics",))
+    late = tools.call("get_active_alerts", {}, timeout_s=0.000_1)
+    assert late.transient and not late.ok
+    tools.targets["metrics"] = "http://127.0.0.1:9/metrics/mcp"
+    dead = tools.call("get_active_alerts", {}, timeout_s=5)
+    assert dead == ToolResult(False, {"error": "the tool server did not answer"}, transient=True)
+
+
+@pytest.mark.parametrize(
+    ("text", "transient"),
+    [
+        ('{"code":"timeout","message":"the tool took over 10 s"}', True),
+        ('{"code":"source_unavailable","message":"prometheus did not answer"}', True),
+        ('{"code":"invalid_input","message":"unknown service"}', False),
+        ("not json", False),
+    ],
+)
+def test_server_error_codes_decide_what_is_transient(text: str, transient: bool) -> None:
+    assert (_error_code(text) in TRANSIENT_CODES) is transient
+
+
+def _call(tokens: int = 0, cost: float = 0.0) -> LLMCall:
+    return LLMCall(
+        agent="investigation",
+        prompt_version="v1",
+        model="m",
+        prompt_tokens=tokens,
+        cost_usd=cost,
+    )
+
+
+def test_budget_breaches_name_the_limit() -> None:
+    limits = Limits(max_steps=15, max_tokens=1_000, max_cost_usd=0.05)
+    assert limits.budget_breach([_call(400), _call(500, 0.01)]) is None
+    assert limits.budget_breach([_call(600), _call(500)]) == "token budget reached: 1100 of 1000"
+    assert limits.budget_breach([_call(10, 0.03), _call(10, 0.02)]) == (
+        "cost budget reached: $0.0500 of $0.05"
+    )

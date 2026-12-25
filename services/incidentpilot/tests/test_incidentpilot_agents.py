@@ -19,6 +19,7 @@ from incidentpilot.agents.structured import ask
 from incidentpilot.agents.tools import McpTools, ToolResult
 from incidentpilot.agents.triage import TriageAgent
 from incidentpilot.agents.verification import VerificationAgent
+from incidentpilot.harness.limits import Limits
 from incidentpilot.knowledge.retrieve import Hit, IncidentContext, Knowledge, Retriever, Usage
 from incidentpilot.workflow.graph import build_graph
 from incidentpilot.workflow.settings import WorkflowSettings
@@ -28,6 +29,7 @@ from incidentpilot.workflow.state import (
     Evidence,
     Fact,
     IncidentState,
+    LLMCall,
     RuledOut,
     Triage,
 )
@@ -92,7 +94,7 @@ class FakeTools:
             for n in names[s]
         ]
 
-    def call(self, tool: str, args: dict[str, Any]) -> ToolResult:
+    def call(self, tool: str, args: dict[str, Any], timeout_s: float | None = None) -> ToolResult:
         self.called.append(tool)
         if tool == "list_actions":
             return ToolResult(True, {"actions": [{"code": "recreate_index"}]})
@@ -398,3 +400,16 @@ def test_replay_tools_reach_the_real_mcp_servers() -> None:
     assert "execute_action" not in names
     result = tools.call("get_dependency_health", {})
     assert result.ok and result.data
+
+
+def test_investigation_stops_when_the_incident_budget_is_spent() -> None:
+    model = ScriptedModel(replies=[])
+    spent = LLMCall(agent="triage", prompt_version="v1", model="m", prompt_tokens=50)
+    state = _state().model_copy(update={"llm_calls": [spent]})
+    agent = InvestigationAgent(
+        model, _tools(), 3, max_turns=8, max_tool_calls=10, limits=Limits(max_tokens=50)
+    )
+    update = agent(state)
+    assert model.seen == []
+    assert update["escalation_reason"] == "token budget reached: 50 of 50"
+    assert update["timeline"][0].note == "stopped: token budget reached: 50 of 50"

@@ -1,6 +1,6 @@
 # Phase 6 reading summary: harness and human approval (for Priyank)
 
-Current state (2026-12-25): **6.1 done.** Updated after every task.
+Current state (2026-12-25): **6.1 and 6.1b done.** Updated after every task.
 
 ## What Phase 6 is for
 Phase 5 made the agents work. Phase 6 makes them safe to run against a real system: they can only do what they
@@ -27,3 +27,25 @@ it was asked for. Now each agent goes through a gate that refuses anything not o
 server. The lists name tools, not servers, because the remediation server has both the harmless `list_actions`
 and the dangerous `execute_action`. A tool someone adds to a server later is refused until it is put on a list,
 and a test checks the lists against the tools the servers really offer.
+
+## 6.1b The limits
+**Per incident.**
+- At most 15 workflow steps. A step is one run of a stage: triage, one investigation round, knowledge, diagnosis,
+  proposal, approval, execution, verification. The longest normal incident (three investigation rounds) is 14,
+  so the limit of 15 leaves one spare and only catches a loop that never ends.
+- At most 300,000 tokens and $0.05 of model calls. The most expensive of the 18 live incidents so far used about
+  half of that ($0.018). The budget is checked before every stage and between investigation turns.
+
+**Per tool call.**
+- A time limit: the tool server stops a tool after 10 seconds; IncidentPilot waits 12 seconds for that answer.
+- Retries: a call that failed for a temporary reason (it timed out, a data source did not answer, the server
+  could not be reached) is tried again up to twice, after 1 and then 2 seconds. A call that failed because the
+  request was wrong is not retried, since it would fail again.
+- A size cap: results over 16,000 characters are cut, with a note saying so, before any model reads them. That
+  keeps 95% of results whole; only very large metric queries are cut.
+
+**When a limit is hit**, the incident stops before its next stage and goes to a person, with the reason written
+in its timeline. It never carries on quietly. In 6.4 this becomes a pause you can continue.
+
+**Found on the way:** the MCP library talks to the servers with a package called `httpx2`. The harness has to
+recognise its connection errors as temporary, so it is now listed as a direct dependency.

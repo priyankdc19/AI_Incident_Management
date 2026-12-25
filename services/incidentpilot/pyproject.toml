@@ -6,6 +6,7 @@ requires-python = ">=3.12,<3.13"
 dependencies = [
     "fastapi>=0.168.3",
     "httpx>=0.29.0",
+    "httpx2>=2.18.1",
     "incident-catalog",
     "langchain-core>=1.9.6",
     "langchain-ollama>=1.2.0",

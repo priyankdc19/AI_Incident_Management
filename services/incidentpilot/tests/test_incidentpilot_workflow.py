@@ -10,6 +10,7 @@ from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.memory import InMemorySaver
 from pydantic import BaseModel, ValidationError
 
+from incidentpilot.harness.policy import ToolUnavailableError
 from incidentpilot.workflow.checkpoint import SERIALIZER, postgres_checkpointer
 from incidentpilot.workflow.graph import Agents, build_graph
 from incidentpilot.workflow.settings import WorkflowSettings
@@ -19,6 +20,7 @@ from incidentpilot.workflow.state import (
     Evidence,
     Fact,
     IncidentState,
+    LLMCall,
     RemediationProposal,
     RuledOut,
     TimelineEvent,
@@ -290,3 +292,51 @@ def test_a_node_that_writes_its_own_note_gets_one_timeline_entry() -> None:
     assert [(e.node, e.note) for e in state.timeline if e.node == "remember"] == [
         ("remember", "not stored")
     ]
+
+
+def test_the_step_limit_stops_a_runaway_loop_and_hands_over() -> None:
+    fake = FakeAgents(diagnosis=_diagnosis(enough=False))
+    settings = WorkflowSettings(_env_file=None, max_investigation_loops=10, harness_max_steps=15)
+    state = IncidentState.model_validate(build_graph(fake.agents(), settings).invoke(_start()))
+    assert state.outcome == "escalated"
+    assert state.escalation_reason == "step limit reached: 15 of 15"
+    assert fake.calls["investigate"] == 5 and fake.calls["diagnose"] == 4
+    assert _nodes(state)[-3:] == ["diagnose", "escalate", "report"]
+    assert state.timeline[-3].note == "stopped: step limit reached: 15 of 15"
+
+
+def test_the_longest_normal_incident_fits_in_the_step_limit() -> None:
+    fake = FakeAgents(diagnosis=_diagnosis(enough=False))
+    state = IncidentState.model_validate(
+        build_graph(fake.agents(), WorkflowSettings(_env_file=None)).invoke(_start())
+    )
+    assert fake.calls["investigate"] == 3 and fake.calls["verify"] == 1
+    assert state.outcome == "resolved"
+
+
+def test_a_spent_budget_stops_before_the_next_step() -> None:
+    spent = LLMCall(agent="triage", prompt_version="v1", model="m", cost_usd=0.06)
+    start = _start().model_copy(update={"llm_calls": [spent]})
+    fake = FakeAgents()
+    state = IncidentState.model_validate(
+        build_graph(fake.agents(), WorkflowSettings(_env_file=None)).invoke(start)
+    )
+    assert fake.calls["triage"] == 0
+    assert state.escalation_reason == "cost budget reached: $0.0600 of $0.05"
+    assert state.outcome == "escalated" and state.report
+
+
+def test_a_tool_that_stays_unavailable_hands_the_incident_over() -> None:
+    fake = FakeAgents()
+
+    def investigate(state: IncidentState) -> dict[str, Any]:
+        raise ToolUnavailableError("get_service_metrics", 3)
+
+    agents = fake.agents()
+    agents = Agents(**{**agents.__dict__, "investigate": investigate})
+    state = IncidentState.model_validate(
+        build_graph(agents, WorkflowSettings(_env_file=None)).invoke(_start())
+    )
+    assert state.escalation_reason == "tool get_service_metrics unavailable after 3 attempts"
+    assert fake.calls["diagnose"] == 0
+    assert _nodes(state) == ["triage", "investigate", "escalate", "report"]

@@ -569,6 +569,7 @@ source = { editable = "services/incidentpilot" }
 dependencies = [
     { name = "fastapi" },
     { name = "httpx" },
+    { name = "httpx2" },
     { name = "incident-catalog" },
     { name = "langchain-core" },
     { name = "langchain-ollama" },
@@ -588,6 +589,7 @@ dependencies = [
 requires-dist = [
     { name = "fastapi", specifier = ">=0.168.3" },
     { name = "httpx", specifier = ">=0.29.0" },
+    { name = "httpx2", specifier = ">=2.18.1" },
     { name = "incident-catalog", editable = "services/catalog" },
     { name = "langchain-core", specifier = ">=1.9.6" },
     { name = "langchain-ollama", specifier = ">=1.2.0" },

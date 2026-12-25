@@ -111,7 +111,7 @@
 ## Checklist
 - [x] Read AGENTS.md, MASTER_PROMPT.md, STATUS.md; confirm Phase 5 is closed
 - [x] 6.1 Tool allowlists per agent
-- [ ] 6.1b Step limit, timeouts, retries, token/cost budget, tool-result size cap (decision 42)
+- [x] 6.1b Step limit, timeouts, retries, token/cost budget, tool-result size cap (decision 42)
 - [ ] 6.1c Schema validation on every tool call
 - [ ] 6.1d Append-only audit log (UPDATE/DELETE revoked)
 - [ ] 6.1e Injection flag on tool results (audited, shown to the approver, never blocks)
