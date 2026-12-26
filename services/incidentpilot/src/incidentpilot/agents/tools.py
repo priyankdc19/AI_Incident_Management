@@ -38,6 +38,13 @@ def _transient(error: BaseException) -> bool:
     return isinstance(error, transient)
 
 
+def _off_schema(error: BaseException) -> bool:
+    """The MCP client checks every answer against the tool's listed output schema."""
+    if isinstance(error, BaseExceptionGroup):
+        return any(_off_schema(e) for e in error.exceptions)
+    return isinstance(error, RuntimeError) and str(error).startswith("Invalid structured content")
+
+
 class McpTools:
     """Sync access to MCP servers; targets are in-process servers (replay) or URLs (live)."""
 
@@ -91,9 +98,12 @@ class McpTools:
         try:
             result = asyncio.run(self._call(server, tool, args, timeout_s))
         except Exception as error:
-            if not _transient(error):
+            if _off_schema(error):
+                result = ToolResult(False, {"error": "the tool's answer did not match its schema"})
+            elif _transient(error):
+                result = ToolResult(False, {"error": "the tool server did not answer"}, True)
+            else:
                 raise
-            result = ToolResult(False, {"error": "the tool server did not answer"}, transient=True)
         logger.info(
             "tool %s source=%s ok=%s transient=%s", tool, self.mode, result.ok, result.transient
         )

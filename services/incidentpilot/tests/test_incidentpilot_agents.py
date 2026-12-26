@@ -88,8 +88,9 @@ class FakeTools:
             "platform": ["get_db_activity"],
             "remediation": ["execute_action", "list_actions"],
         }
+        params = {"type": "object", "properties": {"service": {"type": "string"}}}
         return [
-            {"type": "function", "function": {"name": n, "description": n, "parameters": {}}}
+            {"type": "function", "function": {"name": n, "description": n, "parameters": params}}
             for s in servers
             for n in names[s]
         ]

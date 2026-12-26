@@ -1,6 +1,6 @@
 # Phase 6: harness and human-in-the-loop (in progress)
 
-Drawn from `docs/prompts/PHASE_06_HARNESS_HITL.md` and `docs/SPEC.md` 5.5 and 7. Built so far: per-step tool allowlists (6.1), step and budget limits, timeouts, retries and the result cap (6.1b), in `incidentpilot.harness`; dashed boxes are planned.
+Drawn from `docs/prompts/PHASE_06_HARNESS_HITL.md` and `docs/SPEC.md` 5.5 and 7. Built so far: per-step tool allowlists (6.1), step and budget limits, timeouts, retries and the result cap (6.1b), argument and answer checks against the tool schemas (6.1c), in `incidentpilot.harness`; dashed boxes are planned.
 
 ## 1. The harness around every tool call
 
@@ -10,19 +10,21 @@ flowchart TD
     ALLOW -- no --> REFUSE["refused<br/>(audited from 6.1d)"]
     ALLOW -- yes --> STEPS{"under 15 workflow steps and the<br/>token / cost budget?<br/>(checked before each agent step)"}
     STEPS -- no --> STOP["hand to a person with the reason<br/>(from 6.4: pause and ask, decision 51)"]
-    STEPS -- yes --> SCHEMA{"arguments match<br/>the tool schema?"}
+    STEPS -- yes --> SCHEMA{"arguments match the tool's<br/>input schema, none unknown?"}
     SCHEMA -- no --> REFUSE
     SCHEMA -- yes --> RUN["call the MCP tool<br/>10 s on the server, 12 s client wait"]
     RUN --> ERR{"transient error?"}
     ERR -- "yes, up to 2 retries" --> RUN
     ERR -- "still failing after 2 retries" --> STOP
-    ERR -- no --> CAP["cap the result size<br/>before any model sees it (decision 42)"]
+    ERR -- no --> OUT{"answer matches the tool's<br/>output schema?<br/>(server and MCP client check)"}
+    OUT -- no --> FAILED["failed result back to the agent"]
+    OUT -- yes --> CAP["cap the result size<br/>before any model sees it (decision 42)"]
     CAP --> FLAG["flag instruction-like text<br/>(shown in audit and approval, never blocking)"]
     FLAG --> AUDIT[("append-only audit log")]
     AUDIT --> BACK["result back to the agent"]
 
     classDef planned fill:#eeeeee,stroke:#888,stroke-dasharray: 5 5,color:#000
-    class SCHEMA,FLAG,AUDIT planned
+    class FLAG,AUDIT planned
 ```
 
 ## 2. Approval states

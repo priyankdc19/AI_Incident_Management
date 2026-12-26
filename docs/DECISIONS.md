@@ -508,3 +508,13 @@ Each entry: date · decision · why · alternatives considered.
     IncidentPilot and its connection errors count as transient. Settings: `HARNESS_*` in `.env.example`.
     Alternatives: step = tool call (stops normal investigations), step = model call (9-23 per incident,
     no natural ceiling), retry every failure (repeats calls that can never succeed).
+54. **2026-12-26 · Schema checks on tool calls.** The harness checks a model's arguments against the input
+    schema each tool publishes (JSON Schema 2020-12 via `jsonschema`, already used by the MCP client and now
+    a direct dependency) before the call leaves the step's gate, and also refuses arguments the tool does not
+    take: the servers ignored those silently, so a model asking for `window: "1h"` got the default window and
+    never knew. A refusal goes back to the model as an ordinary failed result it can correct; it is not
+    retried. Answers are already checked twice, by each server against its own Pydantic model and by the MCP
+    client against the listed output schema; the harness does not repeat that, but a client-side mismatch,
+    which used to escape as a nested `ExceptionGroup` and crash the incident, is now a failed result.
+    Alternatives: rely on the servers' Pydantic checks (unknown arguments pass, and a wrong call costs a
+    server round trip), a third output check in the harness (duplicate work).

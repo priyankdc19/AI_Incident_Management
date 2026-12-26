@@ -19,12 +19,17 @@ BUNDLES = ROOT / "datasets" / "output" / "bundles"
 
 
 class FakeTools:
+    """The McpTools interface over canned results; every tool takes no arguments."""
+
     def __init__(self, names: list[str], mode: Mode = "replay") -> None:
         self.names, self.mode = names, mode
         self.called: list[str] = []
 
     def specs(self, servers: tuple[str, ...]) -> list[dict[str, Any]]:
-        return [{"type": "function", "function": {"name": n}} for n in self.names]
+        params = {"type": "object", "properties": {}}
+        return [
+            {"type": "function", "function": {"name": n, "parameters": params}} for n in self.names
+        ]
 
     def call(self, tool: str, args: dict[str, Any], timeout_s: float | None = None) -> ToolResult:
         self.called.append(tool)
@@ -165,3 +170,67 @@ def test_budget_breaches_name_the_limit() -> None:
     assert limits.budget_breach([_call(10, 0.03), _call(10, 0.02)]) == (
         "cost budget reached: $0.0500 of $0.05"
     )
+
+
+class RecordingTools(FakeTools):
+    """Real tool specs from a replay bundle, with calls recorded instead of sent."""
+
+    def __init__(self) -> None:
+        super().__init__([])
+        self.real = McpTools.replay(_any_bundle())
+
+    def specs(self, servers: tuple[str, ...]) -> list[dict[str, Any]]:
+        return self.real.specs(servers)
+
+
+@pytest.mark.parametrize(
+    ("tool", "args", "problem"),
+    [
+        ("get_service_metrics", {}, "'service' is a required property"),
+        ("get_service_metrics", {"service": "demo-db"}, "service: 'demo-db' is not one of"),
+        ("search_logs", {"minutes": "ten"}, "minutes: 'ten' is not of type 'integer'"),
+        ("get_service_metrics", {"service": "demo-api", "window": "1h"}, "unknown arguments"),
+        ("execute_action", {"params": {}}, "'action' is a required property"),
+    ],
+)
+def test_invalid_arguments_are_refused_before_the_server(
+    tool: str, args: dict[str, Any], problem: str
+) -> None:
+    tools = RecordingTools()
+    step: Step = "execution" if tool == "execute_action" else "investigation"
+    result = StepTools(tools, step, FAST).call(tool, args)
+    assert not result.ok and not result.transient
+    assert result.data["error"].startswith("refused: invalid arguments: ")
+    assert problem in result.data["error"]
+    assert tools.called == []
+
+
+def test_valid_arguments_reach_the_server() -> None:
+    tools = RecordingTools()
+    gate = StepTools(tools, "investigation", FAST)
+    assert gate.call("get_service_metrics", {"service": "demo-api"}).ok
+    assert gate.call("search_logs", {"level": "error", "contains": None, "minutes": 15}).ok
+    assert gate.call("get_active_alerts", {}).ok
+    assert tools.called == ["get_service_metrics", "search_logs", "get_active_alerts"]
+
+
+def test_an_answer_off_its_output_schema_is_a_failed_result_not_a_crash() -> None:
+    from mcp import types
+    from mcp.server.lowlevel import Server
+
+    async def list_tools(ctx: Any, params: Any) -> types.ListToolsResult:
+        schema = {"type": "object", "properties": {"p95": {"type": "number"}}}
+        tool = types.Tool(
+            name="p95", input_schema={"type": "object", "properties": {}}, output_schema=schema
+        )
+        return types.ListToolsResult(tools=[tool])
+
+    async def call_tool(ctx: Any, params: Any) -> types.CallToolResult:
+        text = types.TextContent(type="text", text="slow")
+        return types.CallToolResult(content=[text], structured_content={"p95": "slow"})
+
+    server = Server("off-schema", on_list_tools=list_tools, on_call_tool=call_tool)
+    tools = McpTools({"metrics": server}, "replay")
+    tools.specs(("metrics",))
+    result = tools.call("p95", {})
+    assert result == ToolResult(False, {"error": "the tool's answer did not match its schema"})

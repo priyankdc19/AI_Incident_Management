@@ -1,6 +1,6 @@
 # Phase 6 reading summary: harness and human approval (for Priyank)
 
-Current state (2026-12-25): **6.1 and 6.1b done.** Updated after every task.
+Current state (2026-12-25): **6.1, 6.1b and 6.1c done.** Updated after every task.
 
 ## What Phase 6 is for
 Phase 5 made the agents work. Phase 6 makes them safe to run against a real system: they can only do what they
@@ -49,3 +49,16 @@ in its timeline. It never carries on quietly. In 6.4 this becomes a pause you ca
 
 **Found on the way:** the MCP library talks to the servers with a package called `httpx2`. The harness has to
 recognise its connection errors as temporary, so it is now listed as a direct dependency.
+
+## 6.1c Checking what goes in and what comes out
+**Arguments.** Every tool publishes a schema: a description of the arguments it takes, their types and which
+are required. Before a call leaves the harness, the model's arguments are checked against it. A missing
+required argument, a wrong type or a value outside the allowed list (for example a service that does not exist)
+is refused with a readable message, and the model can try again. Arguments the tool does not take are refused
+too. The servers used to ignore them without saying so, so a model that asked for "the last hour" got the
+default ten minutes and never knew.
+
+**Answers.** Each server already checks its own answer before sending it, and the MCP library checks it again
+against the published schema. What was missing: when that second check failed, the error escaped and crashed
+the whole incident. Now it comes back as an ordinary failed tool call.
+
