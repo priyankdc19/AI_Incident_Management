@@ -6,7 +6,7 @@ from uuid import uuid4
 import pytest
 from incident_catalog import Proposal
 from psycopg.errors import InsufficientPrivilege
-from sqlalchemy import URL, Engine, create_engine, text
+from sqlalchemy import URL, Connection, Engine, create_engine, text
 from sqlalchemy.exc import IntegrityError, ProgrammingError
 
 from fault_controller.faults import FaultType
@@ -83,3 +83,76 @@ def test_setup_can_run_again(settings: Settings, store: RunStore) -> None:
     store.insert(_run())
     setup_database(settings)
     assert len(store.active()) == 1
+
+
+def _audit_row(conn: Connection) -> None:
+    conn.execute(
+        text(
+            "INSERT INTO audit.events (source, actor, action, outcome) "
+            "VALUES ('replay', 'agent:investigation', 'tool_call', 'ok')"
+        )
+    )
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "UPDATE audit.events SET outcome = 'error'",
+        "DELETE FROM audit.events",
+        "TRUNCATE audit.events",
+        "DROP TABLE audit.events",
+        "ALTER TABLE audit.events DISABLE TRIGGER events_append_only",
+    ],
+)
+def test_incidentpilot_role_may_add_audit_rows_but_never_change_them(
+    settings: Settings, statement: str
+) -> None:
+    engine = _engine_as(settings, settings.incidentpilot_db_user, "test-incidentpilot-pw")
+    with engine.begin() as conn:
+        _audit_row(conn)
+        assert conn.execute(text("SELECT count(*) FROM audit.events")).scalar()
+    with engine.connect() as conn, pytest.raises(ProgrammingError) as error:
+        conn.execute(text(statement))
+    assert isinstance(error.value.orig, InsufficientPrivilege)
+    engine.dispose()
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "UPDATE audit.events SET outcome = 'error'",
+        "DELETE FROM audit.events",
+        "TRUNCATE audit.events",
+    ],
+)
+def test_the_audit_log_is_append_only_even_for_the_admin(
+    ground_truth_engine: Engine, statement: str
+) -> None:
+    with ground_truth_engine.begin() as conn:
+        _audit_row(conn)
+    with (
+        ground_truth_engine.connect() as conn,
+        pytest.raises(ProgrammingError, match="append-only"),
+    ):
+        conn.execute(text(statement))
+
+
+def test_incidentpilot_role_cannot_grant_itself_more_on_the_audit_log(settings: Settings) -> None:
+    engine = _engine_as(settings, settings.incidentpilot_db_user, "test-incidentpilot-pw")
+    with engine.connect() as conn:
+        # Postgres only warns when a non-owner grants; the privilege must still be missing.
+        conn.execute(text("GRANT UPDATE, DELETE ON audit.events TO PUBLIC"))
+        allowed = text("SELECT has_table_privilege('audit.events', :privilege)")
+        assert not conn.execute(allowed, {"privilege": "UPDATE"}).scalar()
+        assert not conn.execute(allowed, {"privilege": "DELETE"}).scalar()
+    engine.dispose()
+
+
+def test_eval_runner_can_read_the_audit_log_only(settings: Settings) -> None:
+    engine = _engine_as(settings, settings.eval_runner_db_user, "test-eval-pw")
+    with engine.connect() as conn:
+        conn.execute(text("SELECT count(*) FROM audit.events"))
+        with pytest.raises(ProgrammingError) as error:
+            _audit_row(conn)
+    assert isinstance(error.value.orig, InsufficientPrivilege)
+    engine.dispose()

@@ -19,6 +19,7 @@ from incidentpilot.agents.structured import ask
 from incidentpilot.agents.tools import McpTools, ToolResult
 from incidentpilot.agents.triage import TriageAgent
 from incidentpilot.agents.verification import VerificationAgent
+from incidentpilot.harness.audit import MemoryAuditLog
 from incidentpilot.harness.limits import Limits
 from incidentpilot.knowledge.retrieve import Hit, IncidentContext, Knowledge, Retriever, Usage
 from incidentpilot.workflow.graph import build_graph
@@ -195,9 +196,16 @@ def test_investigation_collects_evidence_and_refuses_tools_outside_its_allowlist
             _calls(_tool_call(FINISH, notes, "c4")),
         ]
     )
-    tools = FakeTools()
-    agent = InvestigationAgent(model, cast(McpTools, tools), 3, max_turns=8, max_tool_calls=10)
+    tools, audit = FakeTools(), MemoryAuditLog()
+    agent = InvestigationAgent(
+        model, cast(McpTools, tools), audit, 3, max_turns=8, max_tool_calls=10
+    )
     update = agent(_state())
+    assert [(e.tool, e.outcome) for e in audit.entries] == [
+        ("get_service_metrics", "ok"),
+        ("execute_action", "refused"),
+        ("get_db_activity", "ok"),
+    ]
     assert [e.id for e in update["evidence"]] == ["ev-1", "ev-2"]
     assert [e.summary for e in update["evidence"]] == ["p95 2.1 s", "ok"]
     assert tools.called == ["get_service_metrics", "get_db_activity"]
@@ -217,7 +225,9 @@ def test_investigation_stops_at_its_turn_and_tool_call_limits() -> None:
     ]
     model = ScriptedModel(replies=replies)
     tools = FakeTools()
-    agent = InvestigationAgent(model, cast(McpTools, tools), 3, max_turns=3, max_tool_calls=2)
+    agent = InvestigationAgent(
+        model, cast(McpTools, tools), MemoryAuditLog(), 3, max_turns=3, max_tool_calls=2
+    )
     update = agent(_state())
     assert len(model.seen) == 3
     assert tools.called == ["get_service_metrics"] * 2
@@ -234,7 +244,7 @@ def test_investigation_continues_numbering_and_sees_only_earlier_summaries() -> 
         ]
     )
     earlier = [e.model_copy(update={"data": {"secret_raw": "x" * 50}}) for e in EVIDENCE]
-    agent = InvestigationAgent(model, _tools(), 3, max_turns=8, max_tool_calls=10)
+    agent = InvestigationAgent(model, _tools(), MemoryAuditLog(), 3, max_turns=8, max_tool_calls=10)
     update = agent(_state(evidence=earlier, investigation_rounds=1))
     assert update["evidence"][0].id == "ev-3"
     user = model.seen[0][1].text
@@ -273,7 +283,7 @@ def _diagnosed() -> IncidentState:
 def test_remediation_catalog_is_in_the_fixed_prompt_and_outside_actions_escalate() -> None:
     bad = {"action": "drop_table", "params": {}, "risk": "low", "expected_effect": "x"}
     model = ScriptedModel(replies=[_json(bad), _json(bad)])
-    update = RemediationAgent(model, _tools())(_diagnosed())
+    update = RemediationAgent(model, _tools(), MemoryAuditLog())(_diagnosed())
     assert "proposal" not in update
     assert "not in the action catalog" in update["escalation_reason"]
     assert '"recreate_index"' in _system(model)
@@ -286,13 +296,15 @@ def test_remediation_accepts_a_catalog_action() -> None:
         "risk": "low",
         "expected_effect": "p95 back under 0.1 s within minutes",
     }
-    update = RemediationAgent(ScriptedModel(replies=[_json(good)]), _tools())(_diagnosed())
+    update = RemediationAgent(ScriptedModel(replies=[_json(good)]), _tools(), MemoryAuditLog())(
+        _diagnosed()
+    )
     assert update["proposal"].action == "recreate_index"
 
 
 def test_verification_in_replay_calls_no_model() -> None:
     model = ScriptedModel(replies=[])
-    update = VerificationAgent(model, _tools("replay"))(_diagnosed())
+    update = VerificationAgent(model, _tools("replay"), MemoryAuditLog())(_diagnosed())
     assert update["verification"].observed is False
     assert model.seen == []
 
@@ -302,7 +314,7 @@ def test_verification_live_judges_fresh_measurements() -> None:
         replies=[_json({"recovered": True, "summary": "cleared", "evidence_ids": ["ev-3"]})]
     )
     tools = FakeTools("live")
-    update = VerificationAgent(model, cast(McpTools, tools))(_diagnosed())
+    update = VerificationAgent(model, cast(McpTools, tools), MemoryAuditLog())(_diagnosed())
     assert update["verification"].recovered is True
     assert tools.called == ["get_active_alerts", "get_service_metrics"]
     assert [e.id for e in update["evidence"]] == ["ev-3", "ev-4"]
@@ -359,7 +371,7 @@ def test_full_workflow_with_every_agent_on_a_scripted_model() -> None:
     )
     retriever = FakeRetriever()
     settings = WorkflowSettings(_env_file=None)
-    agents = build_agents(model, _tools(), cast(Retriever, retriever), settings)
+    agents = build_agents(model, _tools(), cast(Retriever, retriever), settings, MemoryAuditLog())
     final = IncidentState.model_validate(build_graph(agents, settings).invoke(_state()))
     assert final.proposal is not None and final.proposal.action == "recreate_index"
     assert final.outcome == "escalated"
@@ -408,7 +420,13 @@ def test_investigation_stops_when_the_incident_budget_is_spent() -> None:
     spent = LLMCall(agent="triage", prompt_version="v1", model="m", prompt_tokens=50)
     state = _state().model_copy(update={"llm_calls": [spent]})
     agent = InvestigationAgent(
-        model, _tools(), 3, max_turns=8, max_tool_calls=10, limits=Limits(max_tokens=50)
+        model,
+        _tools(),
+        MemoryAuditLog(),
+        3,
+        max_turns=8,
+        max_tool_calls=10,
+        limits=Limits(max_tokens=50),
     )
     update = agent(state)
     assert model.seen == []

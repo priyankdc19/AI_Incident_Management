@@ -1,6 +1,6 @@
 # Phase 6 reading summary: harness and human approval (for Priyank)
 
-Current state (2026-12-25): **6.1, 6.1b and 6.1c done.** Updated after every task.
+Current state (2026-12-25): **6.1 to 6.1d done.** Updated after every task.
 
 ## What Phase 6 is for
 Phase 5 made the agents work. Phase 6 makes them safe to run against a real system: they can only do what they
@@ -61,4 +61,17 @@ default ten minutes and never knew.
 **Answers.** Each server already checks its own answer before sending it, and the MCP library checks it again
 against the published schema. What was missing: when that second check failed, the error escaped and crashed
 the whole incident. Now it comes back as an ordinary failed tool call.
+
+## 6.1d The audit log
+Every tool call an agent makes is now written to a table, `audit.events`: which incident, which agent, which
+tool, with what arguments, what happened (worked, failed, refused, server unavailable), how many attempts and what
+came back, with the time. Refused calls are recorded too, so if the investigation ever asks to run a fix, that
+attempt is on file. Before a call that changes the system, a "requested" row is written first, so even a crash in
+the middle leaves a trace.
+
+**Why the log can't be edited.** In Postgres a *role* is a login with its own permissions, and a *schema* is a
+folder of tables inside a database. Whoever owns a schema can delete or re-permission anything inside it.
+IncidentPilot owns its `workflow` schema, so the log lives in a separate `audit` schema owned by the admin.
+IncidentPilot may only add rows and read them. On top of that, a *trigger* (a small function the database runs
+before a change) refuses any edit or delete of a row, for every login including the admin.
 

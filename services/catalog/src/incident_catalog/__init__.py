@@ -1,4 +1,5 @@
-"""Shared catalogs: the single list of remediation actions IncidentPilot may propose."""
+"""Shared catalogs: the single list of remediation actions IncidentPilot may propose, and the
+audit log table."""
 
 from incident_catalog.actions import (
     ACTIONS,
@@ -11,9 +12,11 @@ from incident_catalog.actions import (
     matches,
     request_for,
 )
+from incident_catalog.audit import AUDIT_DDL
 
 __all__ = [
     "ACTIONS",
+    "AUDIT_DDL",
     "Action",
     "ActionKind",
     "HttpRequest",

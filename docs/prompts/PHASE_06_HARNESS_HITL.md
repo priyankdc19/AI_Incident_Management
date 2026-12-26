@@ -113,7 +113,7 @@
 - [x] 6.1 Tool allowlists per agent
 - [x] 6.1b Step limit, timeouts, retries, token/cost budget, tool-result size cap (decision 42)
 - [x] 6.1c Schema validation on every tool call
-- [ ] 6.1d Append-only audit log (UPDATE/DELETE revoked)
+- [x] 6.1d Append-only audit log (UPDATE/DELETE revoked)
 - [ ] 6.1e Injection flag on tool results (audited, shown to the approver, never blocks)
 - [ ] 6.2 LangGraph interrupt before remediation
 - [ ] 6.2b Approval bound to incident + action + params + version, with expiry

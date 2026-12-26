@@ -23,6 +23,8 @@ READ_TOOLS = frozenset(
         "get_db_activity",
     }
 )
+# Tools that change the system: the audit log gets a "requested" row before each call.
+CHANGES = frozenset({"execute_action"})
 ALLOWED: dict[Step, frozenset[str]] = {
     "triage": frozenset(),
     "investigation": READ_TOOLS,

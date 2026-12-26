@@ -35,6 +35,7 @@ class WorkflowSettings(BaseSettings):
     incidentpilot_db_user: str = "incidentpilot_app"
     incidentpilot_db_password: SecretStr = SecretStr("")
     workflow_schema: str = "workflow"
+    audit_schema: str = "audit"
 
     def conninfo(self) -> str:
         """IncidentPilot's own login, with its schema first on the search path."""

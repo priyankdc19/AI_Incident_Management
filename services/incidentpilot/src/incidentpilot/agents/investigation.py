@@ -15,6 +15,7 @@ from pydantic import BaseModel, ValidationError
 from incidentpilot.agents.common import alert_block, evidence_block
 from incidentpilot.agents.prompting import compact, fence, system_prompt
 from incidentpilot.agents.structured import model_name, record
+from incidentpilot.harness.audit import AuditLog
 from incidentpilot.harness.gate import StepTools, Tools
 from incidentpilot.harness.limits import Limits
 from incidentpilot.harness.policy import CallPolicy
@@ -50,13 +51,14 @@ class InvestigationAgent:
         self,
         model: BaseChatModel,
         tools: Tools,
+        audit: AuditLog,
         rounds_total: int,
         max_turns: int,
         max_tool_calls: int,
         policy: CallPolicy | None = None,
         limits: Limits | None = None,
     ) -> None:
-        self.tools = StepTools(tools, "investigation", policy)
+        self.tools = StepTools(tools, "investigation", audit, policy)
         self.rounds_total, self.limits = rounds_total, limits or Limits()
         self.max_turns, self.max_tool_calls = max_turns, max_tool_calls
         specs = self.tools.specs()
@@ -113,7 +115,8 @@ class InvestigationAgent:
                         notes = {n.id: n.summary for n in finish.notes}
                         content = "recorded"
                 elif name not in self.tools.allowed:
-                    content = "refused: this tool is not available to the investigation"
+                    # the gate refuses it and writes the attempt to the audit log
+                    content = self.tools.call(name, args).data["error"]
                 elif used >= self.max_tool_calls:
                     content = f"refused: the tool-call limit for this round is used; call {FINISH}"
                 else:

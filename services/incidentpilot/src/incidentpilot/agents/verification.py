@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 from incidentpilot.agents.common import alert_block, gave_up
 from incidentpilot.agents.prompting import compact, fence, system_prompt
 from incidentpilot.agents.structured import ask
+from incidentpilot.harness.audit import AuditLog
 from incidentpilot.harness.gate import StepTools, Tools
 from incidentpilot.harness.policy import CallPolicy
 from incidentpilot.workflow.state import Evidence, IncidentState, Verification
@@ -25,9 +26,13 @@ class Judgement(BaseModel):
 
 class VerificationAgent:
     def __init__(
-        self, model: BaseChatModel, tools: Tools, policy: CallPolicy | None = None
+        self,
+        model: BaseChatModel,
+        tools: Tools,
+        audit: AuditLog,
+        policy: CallPolicy | None = None,
     ) -> None:
-        self.model, self.tools = model, StepTools(tools, "verification", policy)
+        self.model, self.tools = model, StepTools(tools, "verification", audit, policy)
         self.system = system_prompt("verification", VERSION, Judgement)
         if self.tools.mode == "live":
             self.tools.specs()

@@ -14,6 +14,7 @@ from psycopg_pool import ConnectionPool
 from incidentpilot.agents.build import build_agents
 from incidentpilot.agents.tools import McpTools
 from incidentpilot.api import incidents
+from incidentpilot.harness.audit import PostgresAuditLog
 from incidentpilot.knowledge.retrieve import Retriever
 from incidentpilot.knowledge.settings import KnowledgeSettings
 from incidentpilot.knowledge.store import QdrantStore
@@ -43,7 +44,9 @@ def run_live(
     store = QdrantStore(knowledge.qdrant_url, knowledge.qdrant_collection)
     try:
         tools = McpTools.live(settings.mcp_base_url)
-        agents = build_agents(chat_model(llm_settings), tools, Retriever(store, llm), settings)
+        audit = PostgresAuditLog(connections, state.incident_id, "live", settings.audit_schema)
+        retriever = Retriever(store, llm)
+        agents = build_agents(chat_model(llm_settings), tools, retriever, settings, audit)
         memory = LongTermMemory(
             connections,
             store,

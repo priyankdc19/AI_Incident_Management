@@ -19,6 +19,7 @@ from langchain_core.runnables import RunnableConfig
 
 from incidentpilot.agents.build import build_agents
 from incidentpilot.agents.tools import McpTools
+from incidentpilot.harness.audit import MemoryAuditLog
 from incidentpilot.knowledge.retrieve import Retriever
 from incidentpilot.knowledge.settings import ROOT, KnowledgeSettings
 from incidentpilot.knowledge.store import QdrantStore
@@ -84,7 +85,11 @@ def test_dev_bundle_runs_end_to_end(alert: str) -> None:
     incident_id = f"agent-check-{uuid.uuid4().hex[:8]}"
     try:
         agents = build_agents(
-            chat_model(llm_settings), McpTools.replay(bundle), Retriever(store, llm), settings
+            chat_model(llm_settings),
+            McpTools.replay(bundle),
+            Retriever(store, llm),
+            settings,
+            MemoryAuditLog(),
         )
         with postgres_checkpointer(settings) as saver:
             graph = build_graph(agents, settings, saver)

@@ -10,7 +10,7 @@ from typing import Any, LiteralString, cast
 from uuid import UUID
 
 import psycopg
-from incident_catalog import Proposal
+from incident_catalog import AUDIT_DDL, Proposal
 from psycopg.sql import SQL, Identifier, Literal
 from pydantic import BaseModel
 from sqlalchemy import (
@@ -193,6 +193,16 @@ def setup_database(settings: Settings) -> None:
         _ddl(conn, "GRANT SELECT ON ALL TABLES IN SCHEMA ground_truth TO {}", evaluator)
         # IncidentPilot's own schema: workflow checkpoints and long-term memory (Phase 5).
         _ddl(conn, "CREATE SCHEMA IF NOT EXISTS workflow AUTHORIZATION {}", incidentpilot)
+        # The audit log (Phase 6): owned by the admin, so IncidentPilot may add and read rows but
+        # never change, delete or re-grant them.
+        _ddl(conn, "CREATE SCHEMA IF NOT EXISTS audit")
+        _ddl(conn, "REVOKE ALL ON SCHEMA audit FROM PUBLIC")
+        _ddl(conn, "SET search_path TO audit")
+        cast(psycopg.Connection[Any], conn.connection.driver_connection).execute(AUDIT_DDL)
+        _ddl(conn, "RESET search_path")
+        _ddl(conn, "GRANT USAGE ON SCHEMA audit TO {}, {}", incidentpilot, evaluator)
+        _ddl(conn, "GRANT SELECT, INSERT ON audit.events TO {}", incidentpilot)
+        _ddl(conn, "GRANT SELECT ON audit.events TO {}", evaluator)
     engine.dispose()
     _setup_demo_role(settings)
 

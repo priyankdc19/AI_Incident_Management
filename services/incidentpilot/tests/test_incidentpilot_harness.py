@@ -9,6 +9,7 @@ import pytest
 
 from incidentpilot.agents.tools import TRANSIENT_CODES, McpTools, Mode, ToolResult, _error_code
 from incidentpilot.harness.allowlist import ALLOWED, READ_TOOLS, Step
+from incidentpilot.harness.audit import MemoryAuditLog
 from incidentpilot.harness.gate import StepTools
 from incidentpilot.harness.limits import Limits
 from incidentpilot.harness.policy import CallPolicy, ToolUnavailableError, cap
@@ -65,7 +66,7 @@ def test_only_the_execution_step_may_execute_actions() -> None:
 @pytest.mark.parametrize("step", list(ALLOWED))
 def test_a_step_lists_and_calls_only_its_own_tools(step: Step) -> None:
     fake = FakeTools(ALL)
-    gate = StepTools(fake, step)
+    gate = StepTools(fake, step, MemoryAuditLog())
     assert {s["function"]["name"] for s in gate.specs()} == ALLOWED[step]
     for name in ALL:
         result = gate.call(name, {})
@@ -74,7 +75,7 @@ def test_a_step_lists_and_calls_only_its_own_tools(step: Step) -> None:
 
 
 def test_a_refusal_names_the_tool_and_keeps_the_mode() -> None:
-    gate = StepTools(FakeTools(ALL, "live"), "investigation")
+    gate = StepTools(FakeTools(ALL, "live"), "investigation", MemoryAuditLog())
     assert gate.mode == "live"
     refused = gate.call("execute_action", {"action": "restart_service"})
     assert refused == ToolResult(False, {"error": "refused: execute_action is not allowed here"})
@@ -100,25 +101,29 @@ FAST = CallPolicy(timeout_s=3.0, retries=2, backoff_s=0.0, max_chars=1_000)
 
 
 def test_transient_failures_are_retried_with_the_timeout() -> None:
-    flaky = FlakyTools(failures=2)
-    result = StepTools(flaky, "investigation", FAST).call("get_service_metrics", {})
+    flaky, audit = FlakyTools(failures=2), MemoryAuditLog()
+    result = StepTools(flaky, "investigation", audit, FAST).call("get_service_metrics", {})
     assert result == ToolResult(True, {"p95": 0.05})
     assert flaky.called == ["get_service_metrics"] * 3
     assert flaky.timeouts == [3.0, 3.0, 3.0]
+    assert [(e.outcome, e.attempts) for e in audit.entries] == [("ok", 3)]
 
 
 def test_a_tool_still_failing_after_two_retries_stops_the_step() -> None:
-    flaky = FlakyTools(failures=3)
+    flaky, audit = FlakyTools(failures=3), MemoryAuditLog()
     with pytest.raises(ToolUnavailableError, match="after 3 attempts"):
-        StepTools(flaky, "investigation", FAST).call("get_service_metrics", {})
+        StepTools(flaky, "investigation", audit, FAST).call("get_service_metrics", {})
     assert len(flaky.called) == 3
+    assert [(e.outcome, e.attempts) for e in audit.entries] == [("unavailable", 3)]
 
 
 def test_ordinary_failures_are_not_retried() -> None:
     bad = ToolResult(False, {"error": '{"code":"invalid_input","message":"unknown service"}'})
     flaky = FlakyTools(failures=0, result=bad)
-    assert StepTools(flaky, "investigation", FAST).call("get_service_metrics", {}) == bad
+    audit = MemoryAuditLog()
+    assert StepTools(flaky, "investigation", audit, FAST).call("get_service_metrics", {}) == bad
     assert len(flaky.called) == 1
+    assert [(e.outcome, e.attempts, e.result) for e in audit.entries] == [("error", 1, bad.data)]
 
 
 def test_large_results_are_cut_with_a_note() -> None:
@@ -198,7 +203,7 @@ def test_invalid_arguments_are_refused_before_the_server(
 ) -> None:
     tools = RecordingTools()
     step: Step = "execution" if tool == "execute_action" else "investigation"
-    result = StepTools(tools, step, FAST).call(tool, args)
+    result = StepTools(tools, step, MemoryAuditLog(), FAST).call(tool, args)
     assert not result.ok and not result.transient
     assert result.data["error"].startswith("refused: invalid arguments: ")
     assert problem in result.data["error"]
@@ -207,7 +212,7 @@ def test_invalid_arguments_are_refused_before_the_server(
 
 def test_valid_arguments_reach_the_server() -> None:
     tools = RecordingTools()
-    gate = StepTools(tools, "investigation", FAST)
+    gate = StepTools(tools, "investigation", MemoryAuditLog(), FAST)
     assert gate.call("get_service_metrics", {"service": "demo-api"}).ok
     assert gate.call("search_logs", {"level": "error", "contains": None, "minutes": 15}).ok
     assert gate.call("get_active_alerts", {}).ok
@@ -234,3 +239,40 @@ def test_an_answer_off_its_output_schema_is_a_failed_result_not_a_crash() -> Non
     tools.specs(("metrics",))
     result = tools.call("p95", {})
     assert result == ToolResult(False, {"error": "the tool's answer did not match its schema"})
+
+
+def test_every_call_and_refusal_is_audited_with_who_what_and_result() -> None:
+    audit = MemoryAuditLog()
+    gate = StepTools(FakeTools(ALL), "investigation", audit, FAST)
+    gate.call("get_active_alerts", {})
+    gate.call("execute_action", {"action": "restart_service"})
+    gate.call("get_db_activity", {"since": "1h"})
+    assert [(e.actor, e.action, e.tool, e.outcome) for e in audit.entries] == [
+        ("agent:investigation", "tool_call", "get_active_alerts", "ok"),
+        ("agent:investigation", "tool_call", "execute_action", "refused"),
+        ("agent:investigation", "tool_call", "get_db_activity", "refused"),
+    ]
+    assert audit.entries[0].result == {"tool": "get_active_alerts"}
+    assert audit.entries[1].args == {"action": "restart_service"}
+    assert "not allowed here" in audit.entries[1].result["error"]
+    assert "unknown arguments" in audit.entries[2].result["error"]
+
+
+def test_a_change_is_recorded_before_it_runs() -> None:
+    class Crashing(FakeTools):
+        def call(
+            self, tool: str, args: dict[str, Any], timeout_s: float | None = None
+        ) -> ToolResult:
+            raise RuntimeError("the process died mid-call")
+
+    audit = MemoryAuditLog()
+    gate = StepTools(Crashing(["execute_action"]), "execution", audit, FAST)
+    with pytest.raises(RuntimeError):
+        gate.call("execute_action", {})
+    assert [(e.tool, e.outcome) for e in audit.entries] == [("execute_action", "requested")]
+
+
+def test_a_finished_change_has_its_request_and_its_result() -> None:
+    audit = MemoryAuditLog()
+    StepTools(FakeTools(["execute_action"]), "execution", audit, FAST).call("execute_action", {})
+    assert [e.outcome for e in audit.entries] == ["requested", "ok"]

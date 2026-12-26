@@ -52,6 +52,7 @@ frontend 5173 · Postgres 5432 · Qdrant 6333 · Prometheus 9090 · Alertmanager
 - `demo_app`: System A's data. IncidentPilot's role reads only `change_events` and session activity.
 - `incidentpilot`, schema `ground_truth`: fault runs and labels; the fault controller writes, the evaluation runner reads, IncidentPilot's role is denied.
 - `incidentpilot`, schema `workflow`: owned by IncidentPilot's role (`incidentpilot_app`); LangGraph checkpoints (decision 47), the `incidents` index and the `resolutions` table (long-term memory, decision 49).
+- `incidentpilot`, schema `audit`: the append-only audit log `audit.events` (decision 55); owned by the admin and created by the database setup step; IncidentPilot's role may only INSERT and SELECT, the evaluation runner only SELECT, and a trigger refuses UPDATE, DELETE and TRUNCATE for everyone.
 
 ## IncidentPilot API (Phase 5.3)
 `uv run python -m incidentpilot.api` (or `.\tasks.ps1 api`) runs on the host at 127.0.0.1:8000, where Alertmanager's

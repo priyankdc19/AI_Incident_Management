@@ -518,3 +518,19 @@ Each entry: date · decision · why · alternatives considered.
     which used to escape as a nested `ExceptionGroup` and crash the incident, is now a failed result.
     Alternatives: rely on the servers' Pydantic checks (unknown arguments pass, and a wrong call costs a
     server round trip), a third output check in the harness (duplicate work).
+55. **2026-12-26 · The audit log: its own schema, owned by the admin, append-only by trigger.** Every call through
+    a step's gate writes one row to `audit.events`: incident id, live or replay, who (`agent:<step>`), the tool,
+    its arguments, the outcome (`ok`, `error`, `refused`, `unavailable`), the attempts and the capped result.
+    Refusals are recorded too, so the investigation asking for `execute_action` leaves a trace. A tool that
+    changes the system (`execute_action`) also gets a `requested` row before the call, so a crash in the middle
+    still leaves a record. The table is not in `workflow`: IncidentPilot's role owns that schema, and a schema
+    owner can drop or re-grant anything in it, so revoking UPDATE and DELETE there would mean nothing. Schema
+    `audit` is owned by the admin and created by the existing database setup step (which already makes
+    IncidentPilot's roles and schemas); IncidentPilot's role gets INSERT and SELECT, the evaluation runner
+    SELECT. A trigger also refuses UPDATE, DELETE and TRUNCATE for every role, the admin included, so a mistake
+    by hand is stopped too. The table definition lives in `incident_catalog.audit`, shared by the setup step and
+    the tests. A failed audit write raises and stops the step, so nothing runs unrecorded. Replay runs are
+    audited too, marked `replay`. Approvals and pauses (6.2, 6.4) will add their own actions to the same table.
+    Alternatives: a table in `workflow` with privileges revoked (the owner can grant them back), a log file
+    (easy to edit, not queryable), writing only changes (the allowlist test needs refusals recorded).
+
