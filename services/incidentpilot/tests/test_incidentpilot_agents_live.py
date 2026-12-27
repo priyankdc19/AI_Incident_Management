@@ -79,7 +79,9 @@ def _check(final: IncidentState) -> None:
 @pytest.mark.parametrize("alert", ALERTS)
 def test_dev_bundle_runs_end_to_end(alert: str) -> None:
     bundle = _dev_bundle(alert)
-    settings, llm_settings, knowledge = WorkflowSettings(), LLMSettings(), KnowledgeSettings()
+    # replay evaluation: approval is automatic and audited as such (decision 57)
+    settings = WorkflowSettings(eval_auto_approve=True)
+    llm_settings, knowledge = LLMSettings(), KnowledgeSettings()
     llm = LLMClient(llm_settings)
     store = QdrantStore(knowledge.qdrant_url, knowledge.qdrant_collection)
     incident_id = f"agent-check-{uuid.uuid4().hex[:8]}"
@@ -106,7 +108,7 @@ def test_a_killed_run_finishes_from_its_checkpoint_in_a_new_process() -> None:
     bundle = _dev_bundle("ApiHighLatency")
     incident_id = f"agent-check-kill-{uuid.uuid4().hex[:8]}"
     command = [sys.executable, "-m", "incidentpilot.workflow.run", bundle.name]
-    command += ["--incident-id", incident_id]
+    command += ["--incident-id", incident_id, "--auto-approve"]
     settings = WorkflowSettings()
     first = subprocess.Popen(  # noqa: S603 - our own module and a bundle id
         command,

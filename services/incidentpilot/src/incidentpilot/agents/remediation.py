@@ -46,9 +46,21 @@ class RemediationAgent:
         if state.knowledge is not None and state.knowledge.runbook:
             rows = [f"[{h.citation}] {h.snippet}" for h in state.knowledge.runbook]
             parts.append("## Runbook steps\n" + fence("runbook", "\n\n".join(rows)))
+        if state.approval_status == "revision_requested" and state.proposal is not None:
+            earlier = compact(state.proposal.model_dump())
+            asked = state.approval_comment or "(no comment)"
+            parts.append(
+                "## The approver asked for a revision of this proposal\n"
+                + fence("proposal", earlier)
+                + "\n"
+                + fence("approver", asked)
+            )
         user = "\n\n".join(parts)
         answer = ask(self.model, "remediation", VERSION, self.system, user, RemediationProposal)
         if answer.value is None:
             reason = gave_up("remediation", answer.problems)
             return {"llm_calls": answer.calls, "escalation_reason": reason}
-        return {"llm_calls": answer.calls, "proposal": answer.value}
+        # the version is counted here, never by the model: an approval is bound to it (6.2b)
+        version = state.proposal.version + 1 if state.proposal else 1
+        proposal = answer.value.model_copy(update={"version": version})
+        return {"llm_calls": answer.calls, "proposal": proposal}

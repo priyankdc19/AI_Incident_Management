@@ -8,8 +8,11 @@ from typing import Any
 import pytest
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.types import Command
 from pydantic import BaseModel, ValidationError
 
+from incidentpilot.agents.approval import ApprovalStep
+from incidentpilot.harness.audit import MemoryAuditLog
 from incidentpilot.harness.policy import ToolUnavailableError
 from incidentpilot.workflow.checkpoint import SERIALIZER, postgres_checkpointer
 from incidentpilot.workflow.graph import Agents, build_graph
@@ -67,8 +70,11 @@ class FakeAgents:
         proposal: RemediationProposal | None = None,
         recovered: bool = True,
         triage_gives_up: bool = False,
+        auto_approve: bool = True,
     ) -> None:
         self.calls: Counter[str] = Counter()
+        self.audit = MemoryAuditLog()
+        self._auto_approve = auto_approve
         self._diagnosis = diagnosis or _diagnosis()
         self._proposal = proposal or _proposal(
             "recreate_index", {"name": "ix_transactions_company"}
@@ -83,6 +89,8 @@ class FakeAgents:
             retrieve_knowledge=self.retrieve_knowledge,
             diagnose=self.diagnose,
             propose_remediation=self.propose_remediation,
+            approval=ApprovalStep(self.audit, eval_auto_approve=self._auto_approve),
+            execute=self.execute,
             verify=self.verify,
             report=self.report,
         )
@@ -109,6 +117,10 @@ class FakeAgents:
     def propose_remediation(self, state: IncidentState) -> dict[str, Any]:
         self.calls["propose_remediation"] += 1
         return {"proposal": self._proposal}
+
+    def execute(self, state: IncidentState) -> dict[str, Any]:
+        self.calls["execute"] += 1
+        return {}
 
     def verify(self, state: IncidentState) -> dict[str, Any]:
         self.calls["verify"] += 1
@@ -151,10 +163,11 @@ def test_change_action_goes_through_approval_and_verify() -> None:
         "diagnose",
         "propose_remediation",
         "approval",
+        "execute",
         "verify",
         "report",
     ]
-    assert state.approval_status == "not_requested"
+    assert state.approval_status == "approved" and state.approval_by == "eval:auto-approve"
     assert state.outcome == "resolved"
     assert state.report == "outcome resolved"
 
@@ -340,3 +353,95 @@ def test_a_tool_that_stays_unavailable_hands_the_incident_over() -> None:
     assert state.escalation_reason == "tool get_service_metrics unavailable after 3 attempts"
     assert fake.calls["diagnose"] == 0
     assert _nodes(state) == ["triage", "investigate", "escalate", "report"]
+
+
+# Approval: the run stops at the approval step until a person decides (6.2).
+
+CONFIG: RunnableConfig = {"configurable": {"thread_id": "inc-1"}}
+
+
+def _waiting(fake: FakeAgents, start: IncidentState | None = None) -> tuple[Any, IncidentState]:
+    graph = build_graph(fake.agents(), WorkflowSettings(_env_file=None), InMemorySaver())
+    state = IncidentState.model_validate(graph.invoke(start or _start(), CONFIG))
+    return graph, state
+
+
+def _decide(graph: Any, decision: str, comment: str = "") -> IncidentState:
+    answer = {"decision": decision, "by": "alice", "comment": comment}
+    return IncidentState.model_validate(graph.invoke(Command(resume=answer), CONFIG))
+
+
+def test_a_change_proposal_stops_at_approval_and_runs_nothing() -> None:
+    fake = FakeAgents(auto_approve=False)
+    flagged = Evidence(id="ev-9", tool="search_logs", summary="x", flags=["role_change in m"])
+    graph, state = _waiting(fake, _start().model_copy(update={"evidence": [flagged]}))
+    assert state.outcome is None and state.approval_status is None
+    assert fake.calls["execute"] == 0 and fake.calls["verify"] == 0
+    [waiting] = graph.get_state(CONFIG).interrupts
+    assert waiting.value["proposal"]["action"] == "recreate_index"
+    assert waiting.value["flagged_evidence"] == {"ev-9": ["role_change in m"]}
+    assert fake.audit.entries == []
+
+
+def test_an_approval_resumes_into_execute_and_verify() -> None:
+    fake = FakeAgents(auto_approve=False)
+    graph, _ = _waiting(fake)
+    state = _decide(graph, "approve")
+    assert state.outcome == "resolved" and state.approval_by == "alice"
+    assert fake.calls["execute"] == 1 and fake.calls["triage"] == 1
+    [entry] = fake.audit.entries
+    assert (entry.actor, entry.action, entry.outcome) == ("person:alice", "approval", "approved")
+    assert entry.args == {"action": "recreate_index", "params": {"name": "ix_transactions_company"}}
+
+
+def test_a_rejection_hands_the_incident_over_and_runs_nothing() -> None:
+    fake = FakeAgents(auto_approve=False)
+    graph, _ = _waiting(fake)
+    state = _decide(graph, "reject", "too risky during market hours")
+    assert state.outcome == "escalated"
+    assert state.escalation_reason == "alice rejected the proposal: too risky during market hours"
+    assert fake.calls["execute"] == 0
+    assert _nodes(state)[-3:] == ["approval", "escalate", "report"]
+
+
+def test_a_revision_request_goes_back_to_the_proposal_and_asks_again() -> None:
+    fake = FakeAgents(auto_approve=False)
+    graph, _ = _waiting(fake)
+    state = _decide(graph, "request_revision", "use a smaller change")
+    assert fake.calls["propose_remediation"] == 2 and state.outcome is None
+    assert graph.get_state(CONFIG).interrupts
+    state = _decide(graph, "approve")
+    assert state.outcome == "resolved"
+    assert [e.outcome for e in fake.audit.entries] == ["revision_requested", "approved"]
+
+
+def test_a_live_incident_always_waits_even_with_auto_approve_on() -> None:
+    fake = FakeAgents(auto_approve=True)
+    graph, state = _waiting(fake, _start().model_copy(update={"source": "live"}))
+    assert graph.get_state(CONFIG).interrupts and state.outcome is None
+    assert fake.calls["execute"] == 0
+
+
+def test_an_unknown_decision_is_refused() -> None:
+    graph, _ = _waiting(FakeAgents(auto_approve=False))
+    with pytest.raises(ValidationError):
+        _decide(graph, "approve_everything")
+
+
+def test_a_run_waiting_for_approval_resumes_after_a_restart(
+    postgres_settings: WorkflowSettings,
+) -> None:
+    config: RunnableConfig = {"configurable": {"thread_id": "inc-wait"}}
+    with postgres_checkpointer(postgres_settings) as saver:
+        first = FakeAgents(auto_approve=False)
+        build_graph(first.agents(), postgres_settings, saver).invoke(_start(), config)
+
+    # A new process: a fresh graph and connection, resumed with the decision only.
+    with postgres_checkpointer(postgres_settings) as saver:
+        fake = FakeAgents(auto_approve=False)
+        graph = build_graph(fake.agents(), postgres_settings, saver)
+        decision = {"decision": "approve", "by": "alice"}
+        state = IncidentState.model_validate(graph.invoke(Command(resume=decision), config))
+    assert state.outcome == "resolved"
+    assert fake.calls["triage"] == 0 and fake.calls["propose_remediation"] == 0
+    assert fake.calls["execute"] == 1

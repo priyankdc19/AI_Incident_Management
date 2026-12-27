@@ -1,6 +1,6 @@
 # Phase 6: harness and human-in-the-loop (in progress)
 
-Drawn from `docs/prompts/PHASE_06_HARNESS_HITL.md` and `docs/SPEC.md` 5.5 and 7. Built so far: per-step tool allowlists (6.1), step and budget limits, timeouts, retries and the result cap (6.1b), argument and answer checks against the tool schemas (6.1c), the append-only audit log (6.1d), the injection flag (6.1e), in `incidentpilot.harness`; dashed boxes are planned.
+Drawn from `docs/prompts/PHASE_06_HARNESS_HITL.md` and `docs/SPEC.md` 5.5 and 7. Built so far: per-step tool allowlists (6.1), step and budget limits, timeouts, retries and the result cap (6.1b), argument and answer checks against the tool schemas (6.1c), the append-only audit log (6.1d), the injection flag (6.1e), in `incidentpilot.harness`; the approval interrupt and the execute step (6.2); dashed boxes are planned.
 
 ## 1. The harness around every tool call
 
@@ -32,7 +32,30 @@ flowchart TD
 
 ```
 
-## 2. Approval states
+## 2. The approval step in the workflow (6.2)
+
+The run stops at `approval` with a LangGraph interrupt: the state is saved in the Postgres checkpoint and the
+incident shows `awaiting_approval`. A decision resumes it from that step, in the same or a new process.
+
+```mermaid
+flowchart TD
+    PROP["propose_remediation<br/>(version counted in code)"] --> KIND{"proposal kind"}
+    KIND -- "escalate_to_human" --> ESC["escalate: hand to a person"]
+    KIND -- "no_action_monitor" --> VER["verify"]
+    KIND -- "change action" --> APP["approval: interrupt<br/>shows proposal, diagnosis, flagged evidence"]
+    APP --> WAIT[("checkpoint saved<br/>status awaiting_approval")]
+    WAIT -- "person resumes with a decision" --> DEC{"decision<br/>(audited: who, action, params, version)"}
+    APP -. "replay with the eval flag only:<br/>eval:auto-approve, audited" .-> DEC
+    DEC -- approve --> EXE["execute: execute_action through the harness<br/>(execution step only; nothing sent in replay)"]
+    DEC -- reject --> ESC
+    DEC -- "request_revision + comment" --> PROP
+    EXE -- "refused or failed" --> ESC
+    EXE -- done --> VER
+    VER --> REP["report"]
+    ESC --> REP
+```
+
+## 3. Approval states
 
 An approval is bound to the incident id, action, parameters and proposal version. It expires (default 15 minutes)
 and can be used once.
@@ -56,7 +79,10 @@ stateDiagram-v2
     end note
 ```
 
-## 3. Approve, execute, verify
+## 4. Approve, execute, verify
+
+The interrupt, the decision and the execute step are built (6.2); the signed token and the server's own check
+arrive in 6.2c, and until then the remediation server refuses every action.
 
 ```mermaid
 sequenceDiagram
@@ -77,7 +103,7 @@ sequenceDiagram
     G->>G: verify with independent queries
 ```
 
-## 4. Pause and resume (planned, 6.4)
+## 5. Pause and resume (planned, 6.4)
 
 An incident that stops for any reason pauses with its progress saved, and later continues from its last saved
 step. Automatic rules handle temporary problems; a person decides when a limit is reached (decision 51).

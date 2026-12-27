@@ -548,4 +548,21 @@ Each entry: date · decision · why · alternatives considered.
     itself (the demo admin API does not answer while the API is down), and 20 bundles recorded exactly that.
     Alternatives: an LLM or classifier detector (decision 35), flag only logs (planted text can come through
     changes or config), stop on any persistent failure (would end the incidents whose evidence is an outage).
+57. **2026-12-27 · Approval is a LangGraph interrupt; decisions route in code.** The placeholder is replaced by an
+    `approval` step that calls `interrupt` with what the approver needs (the proposal, the diagnosis, flagged
+    evidence). LangGraph saves the run in the Postgres checkpoint and `invoke` returns; the API marks the
+    incident `awaiting_approval`, and a later `invoke(Command(resume=decision))`, in the same or a new
+    process, continues from that step. The decision (`approve`, `reject`, `request_revision`, who, comment) is
+    checked by a Pydantic model and written to the audit log; nothing is written before it arrives, because on
+    resume LangGraph runs the step again from the top. Approve goes to a new `execute` step, which calls
+    `execute_action` through the harness (only the execution step may) and hands the incident over if it is
+    refused or fails; reject hands it over with the person's reason; a revision request goes back to the
+    proposal with the comment, and the proposal version is counted in code, never by the model (6.2b binds an
+    approval to it). Revision loops are bounded by the step limit. The remediation server still refuses every
+    action until it can verify a signed token (6.2c), so nothing executes yet. Evaluation on replay needs runs
+    that finish, so `EVAL_AUTO_APPROVE` (off by default) approves as `eval:auto-approve`, audited; it is
+    ignored for live incidents, and in replay the execute step sends nothing. Alternatives: LangGraph's
+    static `interrupt_before` on the node (the approver's view and the decision would live outside the step),
+    polling a table from inside the step (holds a worker for up to 15 minutes), letting the model read the
+    decision (routing must stay in code).
 

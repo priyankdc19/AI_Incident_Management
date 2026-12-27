@@ -14,7 +14,16 @@ from psycopg_pool import ConnectionPool
 
 from incidentpilot.agents.tools import Mode
 
-Outcome = Literal["requested", "ok", "error", "refused", "unavailable"]
+Outcome = Literal[
+    "requested",
+    "ok",
+    "error",
+    "refused",
+    "unavailable",
+    "approved",
+    "rejected",
+    "revision_requested",
+]
 
 
 @dataclass(frozen=True)

@@ -11,7 +11,7 @@ from pydantic import BaseModel
 
 from incidentpilot.workflow.state import Alert
 
-Status = Literal["queued", "running", "done", "failed"]
+Status = Literal["queued", "running", "awaiting_approval", "done", "failed"]
 DDL = """
 CREATE TABLE IF NOT EXISTS incidents (
     incident_id text PRIMARY KEY,

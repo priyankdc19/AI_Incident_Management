@@ -12,6 +12,7 @@ from pydantic import Field
 
 from incidentpilot.agents.build import build_agents
 from incidentpilot.agents.diagnosis import DiagnosisAgent
+from incidentpilot.agents.execution import ExecutionAgent
 from incidentpilot.agents.investigation import FINISH, InvestigationAgent
 from incidentpilot.agents.prompting import compact, fence
 from incidentpilot.agents.remediation import RemediationAgent
@@ -31,6 +32,7 @@ from incidentpilot.workflow.state import (
     Fact,
     IncidentState,
     LLMCall,
+    RemediationProposal,
     RuledOut,
     Triage,
 )
@@ -387,10 +389,16 @@ def test_full_workflow_with_every_agent_on_a_scripted_model() -> None:
         ]
     )
     retriever = FakeRetriever()
-    settings = WorkflowSettings(_env_file=None)
-    agents = build_agents(model, _tools(), cast(Retriever, retriever), settings, MemoryAuditLog())
+    settings = WorkflowSettings(_env_file=None, eval_auto_approve=True)
+    tools, audit = FakeTools(), MemoryAuditLog()
+    agents = build_agents(model, cast(McpTools, tools), cast(Retriever, retriever), settings, audit)
     final = IncidentState.model_validate(build_graph(agents, settings).invoke(_state()))
     assert final.proposal is not None and final.proposal.action == "recreate_index"
+    assert final.approval_by == "eval:auto-approve"
+    assert "execute_action" not in tools.called
+    assert any(
+        e.node == "execute" and "nothing was executed" in (e.note or "") for e in final.timeline
+    )
     assert final.outcome == "escalated"
     assert final.escalation_reason == "recovery cannot be observed in a replay recording"
     assert retriever.contexts[0].evidence == ["p95 2.1 s", "ok"]
@@ -449,3 +457,64 @@ def test_investigation_stops_when_the_incident_budget_is_spent() -> None:
     assert model.seen == []
     assert update["escalation_reason"] == "token budget reached: 50 of 50"
     assert update["timeline"][0].note == "stopped: token budget reached: 50 of 50"
+
+
+def _approved(**update: Any) -> IncidentState:
+    proposal = RemediationProposal(
+        action="recreate_index",
+        params={"name": "ix_transactions_company"},
+        risk="low",
+        expected_effect="p95 recovers",
+    )
+    return _diagnosed().model_copy(
+        update={"proposal": proposal, "approval_status": "approved", **update}
+    )
+
+
+class RefusingTools(FakeTools):
+    def specs(self, servers: tuple[str, ...]) -> list[dict[str, Any]]:
+        names = ("action", "params", "approval_token")
+        params = {"type": "object", "properties": {n: {} for n in names}}
+        return [{"type": "function", "function": {"name": "execute_action", "parameters": params}}]
+
+    def call(self, tool: str, args: dict[str, Any], timeout_s: float | None = None) -> ToolResult:
+        self.called.append(tool)
+        return ToolResult(False, {"error": "an approval token is required; nothing was executed"})
+
+
+def test_execution_sends_the_approved_action_and_hands_over_on_refusal() -> None:
+    tools, audit = RefusingTools("live"), MemoryAuditLog()
+    update = ExecutionAgent(cast(McpTools, tools), audit)(_approved())
+    assert tools.called == ["execute_action"]
+    assert update["escalation_reason"].startswith("execution failed: an approval token is required")
+    assert [(e.tool, e.outcome) for e in audit.entries] == [
+        ("execute_action", "requested"),
+        ("execute_action", "error"),
+    ]
+    assert audit.entries[0].args == {
+        "action": "recreate_index",
+        "params": {"name": "ix_transactions_company"},
+    }
+
+
+def test_execution_sends_nothing_in_replay_or_without_approval() -> None:
+    tools = FakeTools("replay")
+    update = ExecutionAgent(cast(McpTools, tools), MemoryAuditLog())(_approved())
+    assert tools.called == [] and "nothing was executed" in update["timeline"][0].note
+    with pytest.raises(ValueError, match="approved proposal"):
+        ExecutionAgent(_tools("live"), MemoryAuditLog())(_approved(approval_status="rejected"))
+
+
+def test_a_revision_shows_the_comment_and_counts_the_version() -> None:
+    good = {
+        "action": "recreate_index",
+        "params": {"name": "ix_transactions_company"},
+        "risk": "low",
+        "expected_effect": "p95 back under 0.1 s",
+    }
+    model = ScriptedModel(replies=[_json(good)])
+    state = _approved(approval_status="revision_requested", approval_comment="do it after 18:00")
+    update = RemediationAgent(model, _tools(), MemoryAuditLog())(state)
+    assert update["proposal"].version == 2
+    user = model.seen[0][1].text
+    assert "asked for a revision" in user and "do it after 18:00" in user

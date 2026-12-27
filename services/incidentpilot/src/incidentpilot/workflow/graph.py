@@ -1,9 +1,11 @@
 """The incident workflow as a LangGraph graph.
 
-triage -> investigate -> retrieve_knowledge -> diagnose -> propose_remediation -> approval -> verify
--> report. The routing is code, not the model: diagnose loops back to investigate when it asks for
-more evidence (bounded), and low confidence, an agent failure or an `escalate_to_human` proposal
-go to `escalate`, which hands the incident to a person.
+triage -> investigate -> retrieve_knowledge -> diagnose -> propose_remediation -> approval
+-> execute -> verify -> report. The routing is code, not the model: diagnose loops back to
+investigate when it asks for more evidence (bounded), and low confidence, an agent failure or an
+`escalate_to_human` proposal go to `escalate`, which hands the incident to a person. Approval stops
+the run until a person decides: approve goes on to execute, reject hands the incident over, and a
+revision request goes back to the proposal with the person's comment (bounded by the step limit).
 """
 
 import time
@@ -43,6 +45,8 @@ class Agents:
     retrieve_knowledge: Node
     diagnose: Node
     propose_remediation: Node
+    approval: Node
+    execute: Node
     verify: Node
     report: Node
 
@@ -90,21 +94,15 @@ def _investigate(node: Node) -> Node:
     return run
 
 
-def approval_placeholder(state: IncidentState) -> dict[str, Any]:
-    """Phase 6 replaces this with a LangGraph interrupt and the execute step; nothing runs yet."""
-    return {
-        "approval_status": "not_requested",
-        "timeline": [
-            TimelineEvent(node="approval", note="approval and execution arrive in Phase 6")
-        ],
-    }
-
-
 def escalate(state: IncidentState) -> dict[str, Any]:
     """Hand the incident to a person. A diagnosed incident with no proposal yet (low confidence, or
     the remediation agent gave up) gets an explicit `escalate_to_human` proposal, so every diagnosed
     incident ends with a catalog decision a person can review."""
     reason = state.escalation_reason
+    if reason is None and state.approval_status == "rejected":
+        reason = f"{state.approval_by} rejected the proposal"
+        if state.approval_comment:
+            reason += f": {state.approval_comment}"
     if reason is None and state.proposal is not None:
         reason = "the proposal is to hand the incident to a person"
     if reason is None and state.diagnosis is not None:
@@ -179,6 +177,14 @@ def after_proposal(state: IncidentState) -> str:
     return "verify" if kind is ActionKind.MONITOR else "approval"
 
 
+def after_approval(state: IncidentState) -> str:
+    if state.escalation_reason:
+        return "escalate"
+    return {"approved": "execute", "revision_requested": "propose_remediation"}.get(
+        state.approval_status or "", "escalate"
+    )
+
+
 def build_graph(
     agents: Agents,
     settings: WorkflowSettings,
@@ -196,7 +202,8 @@ def build_graph(
     graph.add_node("retrieve_knowledge", step("retrieve_knowledge", agents.retrieve_knowledge))
     graph.add_node("diagnose", step("diagnose", agents.diagnose))
     graph.add_node("propose_remediation", step("propose_remediation", agents.propose_remediation))
-    graph.add_node("approval", approval_placeholder)
+    graph.add_node("approval", step("approval", agents.approval))
+    graph.add_node("execute", step("execute", agents.execute))
     graph.add_node("verify", _timed("verify", _verify(agents.verify)))
     graph.add_node("escalate", _timed("escalate", escalate))
     graph.add_node("report", _timed("report", agents.report))
@@ -219,7 +226,10 @@ def build_graph(
     graph.add_conditional_edges(
         "propose_remediation", after_proposal, ["approval", "verify", "escalate"]
     )
-    graph.add_edge("approval", "verify")
+    graph.add_conditional_edges(
+        "approval", after_approval, ["execute", "propose_remediation", "escalate"]
+    )
+    graph.add_conditional_edges("execute", _next_or_escalate("verify"), ["verify", "escalate"])
     graph.add_edge("verify", "report")
     graph.add_edge("escalate", "report")
     if remember is None:

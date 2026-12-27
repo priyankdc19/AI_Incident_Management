@@ -1,6 +1,6 @@
 # Phase 6 reading summary: harness and human approval (for Priyank)
 
-Current state (2026-12-25): **6.1 to 6.1e done.** Updated after every task.
+Current state (2026-12-25): **6.1 to 6.1e and 6.2 done.** Updated after every task.
 
 ## What Phase 6 is for
 Phase 5 made the agents work. Phase 6 makes them safe to run against a real system: they can only do what they
@@ -90,4 +90,25 @@ answer, the harness was meant to retry, but it never noticed, because the MCP li
 text. Now it retries. And if the data source is still down after the retries, the agent is told so, as evidence,
 instead of the incident being stopped: when the demo app is broken, its admin API not answering is part of the
 picture. Only a tool server that cannot be reached at all stops the step.
+
+## 6.2 Waiting for a person
+**LangGraph interrupt.** A node can call `interrupt(...)` to stop the run in the middle. LangGraph saves the whole
+state in the checkpoint (our Postgres tables) and returns. Later, the run is started again with
+`Command(resume=<answer>)`, even from a different process, and it carries on from that same step, with
+`interrupt(...)` now returning the answer. Because the step is run again from its start on resume, it writes
+nothing before the answer arrives.
+
+**What happens now.** When the proposal is a change (not "escalate" or "just monitor"), the incident stops at the
+approval step and shows `awaiting_approval`. The person sees the proposal, the diagnosis and any flagged evidence,
+and answers:
+- **approve:** the new execute step sends the action through the harness, then verification checks the system;
+- **reject:** the incident is handed to a person, with their reason;
+- **request revision:** the proposal agent tries again with the comment; the proposal's version number goes up.
+
+Every decision is written to the audit log with who made it. Nothing can actually be executed yet: the
+remediation server refuses every action until it can check a signed approval token (6.2c).
+
+**Replay and evaluation.** A recorded run cannot wait for a person, so evaluation can switch on
+`EVAL_AUTO_APPROVE`. It approves as `eval:auto-approve` (audited), works only for replay incidents, and in replay
+nothing is sent to the remediation server. A live incident always waits.
 

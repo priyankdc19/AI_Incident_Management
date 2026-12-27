@@ -1,8 +1,11 @@
 """Run the workflow on one recorded bundle in replay mode and log its report.
 
     uv run python -m incidentpilot.workflow.run <bundle_id> [--incident-id ID] [--resume]
+        [--auto-approve]
 
 `--resume` continues the saved run with that incident id from its last checkpoint.
+`--auto-approve` approves the proposal without a person (evaluation only; audited as such);
+without it a change proposal stops the run at the approval step.
 
 Reads the bundle only through the MCP servers (named and logged as `replay`), never its label.
 """
@@ -35,12 +38,14 @@ def main() -> None:
     parser.add_argument("bundle_id")
     parser.add_argument("--incident-id", default=f"replay-{uuid.uuid4().hex[:8]}")
     parser.add_argument("--resume", action="store_true")
+    parser.add_argument("--auto-approve", action="store_true")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)
 
     bundle = BUNDLES / args.bundle_id
     settings, llm_settings, knowledge = WorkflowSettings(), LLMSettings(), KnowledgeSettings()
+    settings = settings.model_copy(update={"eval_auto_approve": args.auto_approve})
     model = chat_model(llm_settings)
     tools = McpTools.replay(bundle)
     llm = LLMClient(llm_settings)
@@ -62,10 +67,14 @@ def main() -> None:
             final = IncidentState.model_validate(
                 graph.invoke(None if args.resume else start, config)
             )
+            waiting = bool(graph.get_state(config).interrupts)
     finally:
         llm.close()
         store.close()
         connections.close()
+    if waiting:
+        logger.info("%s waits for approval at %s", start.incident_id, final.proposal)
+        return
     logger.info("%s", final.report)
 
 

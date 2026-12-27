@@ -55,6 +55,7 @@ def run_live(
         )
         graph = build_graph(agents, settings, checkpointer, remember=memory)
         values: dict[str, Any] = graph.invoke(state, config(state.incident_id))
+        waiting = bool(graph.get_state(config(state.incident_id)).interrupts)
         final = IncidentState.model_validate(values)
     except Exception as error:
         logger.exception("incident %s failed", state.incident_id)
@@ -64,6 +65,12 @@ def run_live(
     finally:
         llm.close()
         store.close()
+    if waiting:
+        # saved in the checkpoint; the approval endpoints (6.2c) resume it
+        with connections.connection() as conn:
+            incidents.set_status(conn, state.incident_id, "awaiting_approval")
+        logger.info("incident %s waits for approval", state.incident_id)
+        return
     with connections.connection() as conn:
         incidents.set_status(conn, state.incident_id, "done", outcome=final.outcome)
     logger.info("incident %s done: %s", state.incident_id, final.outcome)

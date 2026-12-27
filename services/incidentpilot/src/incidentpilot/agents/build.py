@@ -2,7 +2,9 @@
 
 from langchain_core.language_models import BaseChatModel
 
+from incidentpilot.agents.approval import ApprovalStep
 from incidentpilot.agents.diagnosis import DiagnosisAgent
+from incidentpilot.agents.execution import ExecutionAgent
 from incidentpilot.agents.investigation import InvestigationAgent
 from incidentpilot.agents.knowledge import KnowledgeAgent
 from incidentpilot.agents.remediation import RemediationAgent
@@ -42,6 +44,8 @@ def build_agents(
         retrieve_knowledge=KnowledgeAgent(retriever, model_name(model)),
         diagnose=DiagnosisAgent(model, settings.max_investigation_loops),
         propose_remediation=RemediationAgent(model, tools, audit, policy),
+        approval=ApprovalStep(audit, settings.eval_auto_approve),
+        execute=ExecutionAgent(tools, audit, policy),
         verify=VerificationAgent(model, tools, audit, policy),
         report=report,
     )

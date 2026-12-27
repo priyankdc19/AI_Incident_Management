@@ -23,6 +23,9 @@ class WorkflowSettings(BaseSettings):
     harness_tool_timeout_s: float = Field(default=12.0, gt=0)
     harness_tool_retries: int = Field(default=2, ge=0)
     harness_result_max_chars: int = Field(default=16_000, ge=1_000)
+    # Evaluation only: approve every proposal without a person. Honoured for replay incidents only,
+    # audited as `eval:auto-approve`; a live incident always waits for a person.
+    eval_auto_approve: bool = False
     # Long-term memory writes; the evaluation runner always turns them off (Phase 7).
     long_term_memory_writes: bool = True
     mcp_base_url: str = "http://127.0.0.1:8010"

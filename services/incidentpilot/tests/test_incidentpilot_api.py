@@ -118,7 +118,7 @@ def test_incident_views_show_the_index_and_the_saved_state(
     def report(state: IncidentState) -> dict[str, Any]:
         return {"report": "done"}
 
-    agents = Agents(triage, triage, triage, triage, triage, triage, report)
+    agents = Agents(triage, triage, triage, triage, triage, triage, triage, triage, report)
     graph = build_graph(agents, WorkflowSettings(_env_file=None), checkpointer)
     graph.invoke(started.states[0], config(incident_id))
 
@@ -224,7 +224,7 @@ def test_the_graph_runs_remember_after_the_report() -> None:
 
         return run
 
-    agents = Agents(*(node(n) for n in ("triage", "i", "k", "d", "p", "v", "report")))
+    agents = Agents(*(node(n) for n in ("triage", "i", "k", "d", "p", "a", "x", "v", "report")))
     graph = build_graph(agents, WorkflowSettings(_env_file=None), remember=node("remember"))
     graph.invoke(_resolved(outcome=None, approval_status=None))
     assert seen == ["triage", "report", "remember"]

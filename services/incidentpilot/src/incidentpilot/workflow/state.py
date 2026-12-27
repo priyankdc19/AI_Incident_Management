@@ -16,6 +16,7 @@ Severity = Literal["sev1", "sev2", "sev3", "sev4"]
 Signal = Literal["availability", "errors", "latency", "backlog", "data"]
 Outcome = Literal["resolved", "closed_no_action", "escalated"]
 Source = Literal["live", "replay"]
+ApprovalStatus = Literal["approved", "rejected", "revision_requested"]
 
 
 class Alert(BaseModel):
@@ -103,6 +104,14 @@ class RemediationProposal(Proposal):
         return ACTIONS[self.action].kind
 
 
+class ApprovalDecision(BaseModel):
+    """What a person sends to resume an incident waiting at the approval step."""
+
+    decision: Literal["approve", "reject", "request_revision"]
+    by: str = Field(min_length=1)
+    comment: str = ""
+
+
 class Verification(BaseModel):
     """`observed` is false in replay: a recording cannot show what happens after it ends."""
 
@@ -144,7 +153,9 @@ class IncidentState(BaseModel):
     knowledge: Knowledge | None = None
     diagnosis: Diagnosis | None = None
     proposal: RemediationProposal | None = None
-    approval_status: str | None = None
+    approval_status: ApprovalStatus | None = None
+    approval_by: str | None = None
+    approval_comment: str | None = None
     verification: Verification | None = None
     escalation_reason: str | None = None
     outcome: Outcome | None = None
@@ -164,6 +175,7 @@ STATE_TYPES: tuple[type[BaseModel], ...] = (
     Diagnosis,
     RemediationProposal,
     Verification,
+    ApprovalDecision,
     TimelineEvent,
     LLMCall,
     Knowledge,
