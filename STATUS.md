@@ -1,7 +1,7 @@
 # STATUS — IncidentPilot AI
 
 **Current phase:** Phase 6 — Harness + human-in-the-loop
-**Next task:** 6.2b Approval bound to incident, action, params and version, with expiry (`PHASE_06_HARNESS_HITL.md`). Pause and resume is planned as 6.4-6.4c (decision 51).
+**Next task:** 6.2c Approval endpoints, signed token verified by the remediation server, idempotency key (`PHASE_06_HARNESS_HITL.md`). Pause and resume is planned as 6.4-6.4c (decision 51).
 
 **Blockers:** none.
 
@@ -27,7 +27,7 @@ Estimates for Phases 2–9 were revised on 2026-12-18 (see log); the phase files
 - [x] **Phase 3 — Fault campaign + datasets** (1 day + about 20 h of machine time over 2–3 nights; the pilot measured about 38 h) · `PHASE_03_DATASETS.md` — done 2026-12-23; dataset release `dataset-v1`
 - [x] **Phase 4 — MCP servers + Agentic RAG** (1 day) · `PHASE_04_MCP_RAG.md` — done 2026-12-24
 - [x] **Phase 5 — LangGraph agents + memory** (1–2 days; prompt tuning) · `PHASE_05_AGENTS_MEMORY.md` — done 2026-12-24
-- [ ] **Phase 6 — Harness + human-in-the-loop** (3 days; about 26 h of work) · `PHASE_06_HARNESS_HITL.md` — 6.1 to 6.1e, 6.2 done
+- [ ] **Phase 6 — Harness + human-in-the-loop** (3 days; about 26 h of work) · `PHASE_06_HARNESS_HITL.md` — 6.1 to 6.1e, 6.2, 6.2b done
 - [ ] **Phase 7 — Evaluation + Langfuse** (1–2 days + evaluation run time) · `PHASE_07_EVALUATION.md`
 - [ ] **Phase 8 — React dashboard + demo** (1 day) · `PHASE_08_DASHBOARD_DEMO.md`
 - [ ] **Phase 9 — Improvement agent (optional)** (1 day) · `PHASE_09_IMPROVEMENT_AGENT.md`
@@ -80,3 +80,4 @@ Estimates for Phases 2–9 were revised on 2026-12-18 (see log); the phase files
 - 2026-12-26 — 6.1d done: append-only audit log `audit.events` (who, tool, args, outcome, attempts, result, time, live or replay); every gated call is recorded, refusals and unavailable tools included, and a change gets a `requested` row before it runs. The schema is owned by the admin, IncidentPilot's role has INSERT and SELECT only, and a trigger refuses UPDATE, DELETE and TRUNCATE for every role; checked on the live database (decision 55).
 - 2026-12-27 — 6.1e done: tool results are checked for instruction-like text (ignore-instructions, role changes, catalog action names); a match goes on the evidence, the timeline and the audit row, the data is passed on unchanged. No false flags on 3,276 calls over all 234 bundles. Fixed a 6.1b bug on the way: server error codes were never read (the MCP library prefixes the text), so data-source timeouts were not retried; now they are, and a data source still down is given to the agent as evidence while only an unreachable tool server stops the step (decision 56).
 - 2026-12-27 — 6.2 done: the approval step is a LangGraph interrupt; the run is saved and the incident shows `awaiting_approval` until a person approves (execute, then verify), rejects (handed over) or asks for a revision (back to the proposal with the comment, version counted in code). Every decision is audited. New execute step through the harness; the remediation server still refuses every action until 6.2c. Auto-approval only for replay behind `EVAL_AUTO_APPROVE`, audited (decision 57).
+- 2026-12-27 — 6.2b done: every approval is a record `apr-<incident>-v<version>` bound to incident, action, parameters and proposal version, expiring after 15 minutes; a decision must name its approval id, a late one expires it, and execute re-checks the record (approved, unexpired, still bound) before anything is sent, so a changed proposal never runs on an old approval. Clock injected in tests (decision 58).

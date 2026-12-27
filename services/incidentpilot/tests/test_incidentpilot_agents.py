@@ -1,6 +1,7 @@
 """The six agents with a scripted chat model and fake tools: no network, no cost."""
 
 import json
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, cast
 
@@ -20,6 +21,7 @@ from incidentpilot.agents.structured import ask
 from incidentpilot.agents.tools import McpTools, ToolResult
 from incidentpilot.agents.triage import TriageAgent
 from incidentpilot.agents.verification import VerificationAgent
+from incidentpilot.harness.approvals import MemoryApprovals, approval_id, new_approval
 from incidentpilot.harness.audit import MemoryAuditLog
 from incidentpilot.harness.limits import Limits
 from incidentpilot.knowledge.retrieve import Hit, IncidentContext, Knowledge, Retriever, Usage
@@ -391,7 +393,9 @@ def test_full_workflow_with_every_agent_on_a_scripted_model() -> None:
     retriever = FakeRetriever()
     settings = WorkflowSettings(_env_file=None, eval_auto_approve=True)
     tools, audit = FakeTools(), MemoryAuditLog()
-    agents = build_agents(model, cast(McpTools, tools), cast(Retriever, retriever), settings, audit)
+    agents = build_agents(
+        model, cast(McpTools, tools), cast(Retriever, retriever), settings, audit, MemoryApprovals()
+    )
     final = IncidentState.model_validate(build_graph(agents, settings).invoke(_state()))
     assert final.proposal is not None and final.proposal.action == "recreate_index"
     assert final.approval_by == "eval:auto-approve"
@@ -459,6 +463,9 @@ def test_investigation_stops_when_the_incident_budget_is_spent() -> None:
     assert update["timeline"][0].note == "stopped: token budget reached: 50 of 50"
 
 
+NOW = datetime(2026, 12, 27, 9, 0, tzinfo=UTC)
+
+
 def _approved(**update: Any) -> IncidentState:
     proposal = RemediationProposal(
         action="recreate_index",
@@ -467,8 +474,29 @@ def _approved(**update: Any) -> IncidentState:
         expected_effect="p95 recovers",
     )
     return _diagnosed().model_copy(
-        update={"proposal": proposal, "approval_status": "approved", **update}
+        update={
+            "proposal": proposal,
+            "approval_status": "approved",
+            "approval_id": approval_id("inc-1", proposal),
+            **update,
+        }
     )
+
+
+def _records(state: IncidentState, status: str = "approved") -> MemoryApprovals:
+    """An approval record for the state's proposal, decided at NOW, valid for 15 minutes."""
+    assert state.proposal is not None
+    approvals = MemoryApprovals()
+    opened = new_approval("inc-1", state.proposal, NOW, timedelta(minutes=15))
+    approvals.save(opened.model_copy(update={"status": status}))
+    return approvals
+
+
+def _execution(
+    tools: Any, state: IncidentState, audit: MemoryAuditLog | None = None, at: datetime = NOW
+) -> ExecutionAgent:
+    approvals = _records(state)
+    return ExecutionAgent(cast(McpTools, tools), audit or MemoryAuditLog(), approvals, lambda: at)
 
 
 class RefusingTools(FakeTools):
@@ -483,8 +511,8 @@ class RefusingTools(FakeTools):
 
 
 def test_execution_sends_the_approved_action_and_hands_over_on_refusal() -> None:
-    tools, audit = RefusingTools("live"), MemoryAuditLog()
-    update = ExecutionAgent(cast(McpTools, tools), audit)(_approved())
+    tools, audit, state = RefusingTools("live"), MemoryAuditLog(), _approved()
+    update = _execution(tools, state, audit)(state)
     assert tools.called == ["execute_action"]
     assert update["escalation_reason"].startswith("execution failed: an approval token is required")
     assert [(e.tool, e.outcome) for e in audit.entries] == [
@@ -498,11 +526,45 @@ def test_execution_sends_the_approved_action_and_hands_over_on_refusal() -> None
 
 
 def test_execution_sends_nothing_in_replay_or_without_approval() -> None:
-    tools = FakeTools("replay")
-    update = ExecutionAgent(cast(McpTools, tools), MemoryAuditLog())(_approved())
+    tools, state = FakeTools("replay"), _approved()
+    update = _execution(tools, state)(state)
     assert tools.called == [] and "nothing was executed" in update["timeline"][0].note
     with pytest.raises(ValueError, match="approved proposal"):
-        ExecutionAgent(_tools("live"), MemoryAuditLog())(_approved(approval_status="rejected"))
+        rejected = _approved(approval_status="rejected")
+        _execution(FakeTools("live"), rejected)(rejected)
+
+
+@pytest.mark.parametrize(
+    ("changed", "problem"),
+    [
+        ({"params": {"name": "ix_other"}}, "for a different incident or proposal"),
+        ({"action": "restart_service", "params": {"service": "api"}}, "different incident"),
+        ({"version": 2}, "for a different incident or proposal"),
+    ],
+)
+def test_execution_refuses_a_proposal_changed_after_its_approval(
+    changed: dict[str, Any], problem: str
+) -> None:
+    state, tools, audit = _approved(), RefusingTools("live"), MemoryAuditLog()
+    agent = _execution(tools, state, audit)
+    assert state.proposal is not None
+    later = state.model_copy(update={"proposal": state.proposal.model_copy(update=changed)})
+    update = agent(later)
+    assert tools.called == []
+    assert problem in update["escalation_reason"]
+    assert [(e.outcome, e.actor) for e in audit.entries] == [("refused", "agent:execution")]
+
+
+def test_execution_refuses_an_approval_that_expired_before_use() -> None:
+    state, tools = _approved(), RefusingTools("live")
+    update = _execution(tools, state, at=NOW + timedelta(minutes=15))(state)
+    assert tools.called == [] and "expired at 09:15:00 UTC" in update["escalation_reason"]
+
+
+def test_execution_refuses_without_an_approval_record() -> None:
+    state, tools = _approved(approval_id="apr-missing"), RefusingTools("live")
+    update = _execution(tools, state)(state)
+    assert tools.called == [] and "no approval record apr-missing" in update["escalation_reason"]
 
 
 def test_a_revision_shows_the_comment_and_counts_the_version() -> None:

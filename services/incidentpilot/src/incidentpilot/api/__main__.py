@@ -13,6 +13,7 @@ from incidentpilot import memory
 from incidentpilot.api import incidents
 from incidentpilot.api.app import create_app
 from incidentpilot.api.runner import run_live
+from incidentpilot.harness import approvals
 from incidentpilot.workflow.checkpoint import pool, saver
 from incidentpilot.workflow.settings import WorkflowSettings
 from incidentpilot.workflow.state import IncidentState
@@ -26,6 +27,7 @@ def main() -> None:
     with connections.connection() as conn:
         incidents.setup(conn)
         memory.setup(conn)
+        approvals.setup(conn)
     checkpointer = saver(connections)
     worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="incident")
 

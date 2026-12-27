@@ -16,7 +16,7 @@ Severity = Literal["sev1", "sev2", "sev3", "sev4"]
 Signal = Literal["availability", "errors", "latency", "backlog", "data"]
 Outcome = Literal["resolved", "closed_no_action", "escalated"]
 Source = Literal["live", "replay"]
-ApprovalStatus = Literal["approved", "rejected", "revision_requested"]
+ApprovalStatus = Literal["approved", "rejected", "revision_requested", "expired"]
 
 
 class Alert(BaseModel):
@@ -105,8 +105,10 @@ class RemediationProposal(Proposal):
 
 
 class ApprovalDecision(BaseModel):
-    """What a person sends to resume an incident waiting at the approval step."""
+    """What a person sends to resume an incident waiting at the approval step. It names the
+    approval it answers, so a decision cannot land on a different proposal."""
 
+    approval_id: str
     decision: Literal["approve", "reject", "request_revision"]
     by: str = Field(min_length=1)
     comment: str = ""
@@ -153,6 +155,7 @@ class IncidentState(BaseModel):
     knowledge: Knowledge | None = None
     diagnosis: Diagnosis | None = None
     proposal: RemediationProposal | None = None
+    approval_id: str | None = None
     approval_status: ApprovalStatus | None = None
     approval_by: str | None = None
     approval_comment: str | None = None

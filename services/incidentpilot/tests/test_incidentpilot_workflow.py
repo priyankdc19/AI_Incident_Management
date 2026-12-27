@@ -2,6 +2,7 @@
 
 import json
 from collections import Counter
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -12,9 +13,16 @@ from langgraph.types import Command
 from pydantic import BaseModel, ValidationError
 
 from incidentpilot.agents.approval import ApprovalStep
+from incidentpilot.harness import approvals as approval_records
+from incidentpilot.harness.approvals import (
+    Approval,
+    Approvals,
+    MemoryApprovals,
+    PostgresApprovals,
+)
 from incidentpilot.harness.audit import MemoryAuditLog
 from incidentpilot.harness.policy import ToolUnavailableError
-from incidentpilot.workflow.checkpoint import SERIALIZER, postgres_checkpointer
+from incidentpilot.workflow.checkpoint import SERIALIZER, pool, postgres_checkpointer
 from incidentpilot.workflow.graph import Agents, build_graph
 from incidentpilot.workflow.settings import WorkflowSettings
 from incidentpilot.workflow.state import (
@@ -61,6 +69,16 @@ def _proposal(action: str, params: dict[str, Any] | None = None) -> RemediationP
     )
 
 
+class FakeClock:
+    """A clock the test moves forward, instead of sleeping."""
+
+    def __init__(self) -> None:
+        self.now = datetime(2026, 12, 27, 9, 0, tzinfo=UTC)
+
+    def __call__(self) -> datetime:
+        return self.now
+
+
 class FakeAgents:
     """Scripted agents that count their calls."""
 
@@ -71,9 +89,12 @@ class FakeAgents:
         recovered: bool = True,
         triage_gives_up: bool = False,
         auto_approve: bool = True,
+        approvals: Approvals | None = None,
     ) -> None:
         self.calls: Counter[str] = Counter()
         self.audit = MemoryAuditLog()
+        self.approvals = approvals or MemoryApprovals()
+        self.clock = FakeClock()
         self._auto_approve = auto_approve
         self._diagnosis = diagnosis or _diagnosis()
         self._proposal = proposal or _proposal(
@@ -89,7 +110,13 @@ class FakeAgents:
             retrieve_knowledge=self.retrieve_knowledge,
             diagnose=self.diagnose,
             propose_remediation=self.propose_remediation,
-            approval=ApprovalStep(self.audit, eval_auto_approve=self._auto_approve),
+            approval=ApprovalStep(
+                self.approvals,
+                self.audit,
+                self.clock,
+                timedelta(minutes=15),
+                eval_auto_approve=self._auto_approve,
+            ),
             execute=self.execute,
             verify=self.verify,
             report=self.report,
@@ -116,7 +143,9 @@ class FakeAgents:
 
     def propose_remediation(self, state: IncidentState) -> dict[str, Any]:
         self.calls["propose_remediation"] += 1
-        return {"proposal": self._proposal}
+        # like the real agent: a new proposal gets the next version
+        version = state.proposal.version + 1 if state.proposal else 1
+        return {"proposal": self._proposal.model_copy(update={"version": version})}
 
     def execute(self, state: IncidentState) -> dict[str, Any]:
         self.calls["execute"] += 1
@@ -366,8 +395,11 @@ def _waiting(fake: FakeAgents, start: IncidentState | None = None) -> tuple[Any,
     return graph, state
 
 
-def _decide(graph: Any, decision: str, comment: str = "") -> IncidentState:
-    answer = {"decision": decision, "by": "alice", "comment": comment}
+def _decide(
+    graph: Any, decision: str, comment: str = "", approval: str | None = None
+) -> IncidentState:
+    approval = approval or graph.get_state(CONFIG).interrupts[0].value["approval_id"]
+    answer = {"approval_id": approval, "decision": decision, "by": "alice", "comment": comment}
     return IncidentState.model_validate(graph.invoke(Command(resume=answer), CONFIG))
 
 
@@ -432,16 +464,75 @@ def test_a_run_waiting_for_approval_resumes_after_a_restart(
     postgres_settings: WorkflowSettings,
 ) -> None:
     config: RunnableConfig = {"configurable": {"thread_id": "inc-wait"}}
+    connections = pool(postgres_settings, size=2)
+    with connections.connection() as conn:
+        approval_records.setup(conn)
     with postgres_checkpointer(postgres_settings) as saver:
-        first = FakeAgents(auto_approve=False)
+        first = FakeAgents(auto_approve=False, approvals=PostgresApprovals(connections))
         build_graph(first.agents(), postgres_settings, saver).invoke(_start(), config)
 
     # A new process: a fresh graph and connection, resumed with the decision only.
+    stored = PostgresApprovals(connections)
     with postgres_checkpointer(postgres_settings) as saver:
-        fake = FakeAgents(auto_approve=False)
+        fake = FakeAgents(auto_approve=False, approvals=stored)
         graph = build_graph(fake.agents(), postgres_settings, saver)
-        decision = {"decision": "approve", "by": "alice"}
+        decision = {"approval_id": "apr-inc-1-v1", "decision": "approve", "by": "alice"}
         state = IncidentState.model_validate(graph.invoke(Command(resume=decision), config))
+    approval = stored.get("apr-inc-1-v1")
+    connections.close()
     assert state.outcome == "resolved"
     assert fake.calls["triage"] == 0 and fake.calls["propose_remediation"] == 0
     assert fake.calls["execute"] == 1
+    assert approval is not None and approval.status == "approved"
+    assert approval.decided_by == "alice" and approval.proposal_version == 1
+
+
+def _stored(fake: FakeAgents) -> list[Approval]:
+    assert isinstance(fake.approvals, MemoryApprovals)
+    return list(fake.approvals.rows.values())
+
+
+def test_a_decision_after_the_expiry_runs_nothing_and_hands_over() -> None:
+    fake = FakeAgents(auto_approve=False)
+    graph, _ = _waiting(fake)
+    fake.clock.now += timedelta(minutes=15)
+    state = _decide(graph, "approve")
+    assert state.approval_status == "expired" and fake.calls["execute"] == 0
+    assert state.outcome == "escalated"
+    assert state.escalation_reason == "approval apr-inc-1-v1 expired before a decision"
+    stored = fake.approvals.get("apr-inc-1-v1")
+    assert stored is not None and stored.status == "expired"
+
+
+def test_a_decision_for_another_approval_is_refused() -> None:
+    fake = FakeAgents(auto_approve=False)
+    graph, _ = _waiting(fake)
+    state = _decide(graph, "approve", approval="apr-inc-other-v1")
+    assert fake.calls["execute"] == 0 and state.outcome == "escalated"
+    assert state.escalation_reason == "the decision was for apr-inc-other-v1, not apr-inc-1-v1"
+    assert fake.audit.entries[-1].outcome == "refused"
+    stored = fake.approvals.get("apr-inc-1-v1")
+    assert stored is not None and stored.status == "pending"
+
+
+def test_each_proposal_version_gets_its_own_approval() -> None:
+    fake = FakeAgents(auto_approve=False)
+    graph, _ = _waiting(fake)
+    _decide(graph, "request_revision", "smaller change")
+    assert graph.get_state(CONFIG).interrupts[0].value["approval_id"] == "apr-inc-1-v2"
+    state = _decide(graph, "approve")
+    assert state.outcome == "resolved" and state.approval_id == "apr-inc-1-v2"
+    assert {a.approval_id: a.status for a in _stored(fake)} == {
+        "apr-inc-1-v1": "revision_requested",
+        "apr-inc-1-v2": "approved",
+    }
+
+
+def test_resuming_reopens_the_same_approval_record() -> None:
+    fake = FakeAgents(auto_approve=False)
+    graph, _ = _waiting(fake)
+    fake.clock.now += timedelta(minutes=5)
+    _decide(graph, "approve")
+    [approval] = _stored(fake)
+    assert approval.created_at == datetime(2026, 12, 27, 9, 0, tzinfo=UTC)
+    assert approval.expires_at == approval.created_at + timedelta(minutes=15)

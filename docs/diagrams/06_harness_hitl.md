@@ -1,6 +1,6 @@
 # Phase 6: harness and human-in-the-loop (in progress)
 
-Drawn from `docs/prompts/PHASE_06_HARNESS_HITL.md` and `docs/SPEC.md` 5.5 and 7. Built so far: per-step tool allowlists (6.1), step and budget limits, timeouts, retries and the result cap (6.1b), argument and answer checks against the tool schemas (6.1c), the append-only audit log (6.1d), the injection flag (6.1e), in `incidentpilot.harness`; the approval interrupt and the execute step (6.2); dashed boxes are planned.
+Drawn from `docs/prompts/PHASE_06_HARNESS_HITL.md` and `docs/SPEC.md` 5.5 and 7. Built so far: per-step tool allowlists (6.1), step and budget limits, timeouts, retries and the result cap (6.1b), argument and answer checks against the tool schemas (6.1c), the append-only audit log (6.1d), the injection flag (6.1e), in `incidentpilot.harness`; the approval interrupt and the execute step (6.2); approval records bound to the proposal, with expiry (6.2b); dashed boxes are planned.
 
 ## 1. The harness around every tool call
 
@@ -43,10 +43,15 @@ flowchart TD
     KIND -- "escalate_to_human" --> ESC["escalate: hand to a person"]
     KIND -- "no_action_monitor" --> VER["verify"]
     KIND -- "change action" --> APP["approval: interrupt<br/>shows proposal, diagnosis, flagged evidence"]
-    APP --> WAIT[("checkpoint saved<br/>status awaiting_approval")]
-    WAIT -- "person resumes with a decision" --> DEC{"decision<br/>(audited: who, action, params, version)"}
+    APP --> REC[("approval record apr-incident-vN<br/>pending, expires in 15 min")]
+    REC --> WAIT[("checkpoint saved<br/>status awaiting_approval")]
+    WAIT -- "person resumes with a decision<br/>naming the approval id" --> DEC{"decision<br/>(audited: who, action, params, version)"}
     APP -. "replay with the eval flag only:<br/>eval:auto-approve, audited" .-> DEC
-    DEC -- approve --> EXE["execute: execute_action through the harness<br/>(execution step only; nothing sent in replay)"]
+    DEC -- "too late" --> ESC
+    DEC -- "for another approval id" --> ESC
+    DEC -- approve --> CHK{"record still approved, unexpired,<br/>bound to this incident, action,<br/>params and version?"}
+    CHK -- no --> ESC
+    CHK -- yes --> EXE["execute: execute_action through the harness<br/>(execution step only; nothing sent in replay)"]
     DEC -- reject --> ESC
     DEC -- "request_revision + comment" --> PROP
     EXE -- "refused or failed" --> ESC
@@ -58,7 +63,8 @@ flowchart TD
 ## 3. Approval states
 
 An approval is bound to the incident id, action, parameters and proposal version. It expires (default 15 minutes)
-and can be used once.
+and can be used once. Built in 6.2b: `pending`, `approved`, `rejected`, `revision_requested`, `expired`, in the
+`approvals` table; `consumed` arrives with the token in 6.2c.
 
 ```mermaid
 stateDiagram-v2

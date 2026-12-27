@@ -565,4 +565,18 @@ Each entry: date · decision · why · alternatives considered.
     static `interrupt_before` on the node (the approver's view and the decision would live outside the step),
     polling a table from inside the step (holds a worker for up to 15 minutes), letting the model read the
     decision (routing must stay in code).
+58. **2026-12-27 · Approval records: one per proposal version, checked twice.** The approval step opens a record in
+    `workflow.approvals` with the id `apr-<incident>-v<version>`, bound to the incident, the action, its
+    parameters and the proposal version, `pending` and expiring after `APPROVAL_TTL_MINUTES` (15). The id is
+    derived, not random, because LangGraph runs the step again from the top on resume: opening finds the same
+    record. A decision must name the approval id it answers; any other id is refused (audited) and the incident
+    is handed over. A decision at or after the expiry leaves the record `expired` and hands the incident over.
+    A decided record is never decided again, so a step re-run after a crash changes nothing. A revision makes a
+    new version, so a new record; the old one stays `revision_requested`. The execute step checks the record
+    again before sending anything: approved, unexpired, and still bound to the current proposal; this is the
+    harness's own lock, and the remediation server adds its own check of a signed token in 6.2c. The record's
+    status can change, so it lives in `workflow`; the audit log keeps the history. The clock is passed in, so
+    tests move time instead of sleeping. Alternatives: a random id stored in the state (a re-run before the
+    checkpoint would open a second record), keeping approvals only in the checkpoint (the endpoints and the
+    remediation server need to query them), an approval per incident (a revised proposal could reuse it).
 

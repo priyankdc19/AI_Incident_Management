@@ -116,7 +116,7 @@
 - [x] 6.1d Append-only audit log (UPDATE/DELETE revoked)
 - [x] 6.1e Injection flag on tool results (audited, shown to the approver, never blocks)
 - [x] 6.2 LangGraph interrupt before remediation
-- [ ] 6.2b Approval bound to incident + action + params + version, with expiry
+- [x] 6.2b Approval bound to incident + action + params + version, with expiry
 - [ ] 6.2c Approval endpoints; signed token; remediation server verifies it; idempotency key
 - [ ] 6.2d `APPROVAL_SIGNING_KEY` documented in `.env.example`
 - [ ] 6.3 All negative tests pass (no/expired/rejected/mismatched/replayed approval, timeout, step limit)

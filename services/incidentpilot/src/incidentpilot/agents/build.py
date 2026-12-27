@@ -1,5 +1,7 @@
 """Assemble the six agents and the report step into the workflow's `Agents`."""
 
+from datetime import timedelta
+
 from langchain_core.language_models import BaseChatModel
 
 from incidentpilot.agents.approval import ApprovalStep
@@ -13,6 +15,7 @@ from incidentpilot.agents.structured import model_name
 from incidentpilot.agents.tools import McpTools
 from incidentpilot.agents.triage import TriageAgent
 from incidentpilot.agents.verification import VerificationAgent
+from incidentpilot.harness.approvals import Approvals, Clock, utc_now
 from incidentpilot.harness.audit import AuditLog
 from incidentpilot.harness.limits import Limits
 from incidentpilot.harness.policy import CallPolicy
@@ -27,6 +30,8 @@ def build_agents(
     retriever: Retriever,
     settings: WorkflowSettings,
     audit: AuditLog,
+    approvals: Approvals,
+    clock: Clock = utc_now,
 ) -> Agents:
     policy = CallPolicy.from_settings(settings)
     return Agents(
@@ -44,8 +49,14 @@ def build_agents(
         retrieve_knowledge=KnowledgeAgent(retriever, model_name(model)),
         diagnose=DiagnosisAgent(model, settings.max_investigation_loops),
         propose_remediation=RemediationAgent(model, tools, audit, policy),
-        approval=ApprovalStep(audit, settings.eval_auto_approve),
-        execute=ExecutionAgent(tools, audit, policy),
+        approval=ApprovalStep(
+            approvals,
+            audit,
+            clock,
+            timedelta(minutes=settings.approval_ttl_minutes),
+            settings.eval_auto_approve,
+        ),
+        execute=ExecutionAgent(tools, audit, approvals, clock, policy),
         verify=VerificationAgent(model, tools, audit, policy),
         report=report,
     )

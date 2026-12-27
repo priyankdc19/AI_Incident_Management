@@ -14,6 +14,7 @@ from psycopg_pool import ConnectionPool
 from incidentpilot.agents.build import build_agents
 from incidentpilot.agents.tools import McpTools
 from incidentpilot.api import incidents
+from incidentpilot.harness.approvals import PostgresApprovals
 from incidentpilot.harness.audit import PostgresAuditLog
 from incidentpilot.knowledge.retrieve import Retriever
 from incidentpilot.knowledge.settings import KnowledgeSettings
@@ -46,7 +47,10 @@ def run_live(
         tools = McpTools.live(settings.mcp_base_url)
         audit = PostgresAuditLog(connections, state.incident_id, "live", settings.audit_schema)
         retriever = Retriever(store, llm)
-        agents = build_agents(chat_model(llm_settings), tools, retriever, settings, audit)
+        approvals = PostgresApprovals(connections)
+        agents = build_agents(
+            chat_model(llm_settings), tools, retriever, settings, audit, approvals
+        )
         memory = LongTermMemory(
             connections,
             store,

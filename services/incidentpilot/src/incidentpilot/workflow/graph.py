@@ -99,6 +99,8 @@ def escalate(state: IncidentState) -> dict[str, Any]:
     the remediation agent gave up) gets an explicit `escalate_to_human` proposal, so every diagnosed
     incident ends with a catalog decision a person can review."""
     reason = state.escalation_reason
+    if reason is None and state.approval_status == "expired":
+        reason = f"approval {state.approval_id} expired before a decision"
     if reason is None and state.approval_status == "rejected":
         reason = f"{state.approval_by} rejected the proposal"
         if state.approval_comment:

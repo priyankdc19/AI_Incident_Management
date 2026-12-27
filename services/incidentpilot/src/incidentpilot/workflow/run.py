@@ -19,6 +19,7 @@ from langchain_core.runnables import RunnableConfig
 
 from incidentpilot.agents.build import build_agents
 from incidentpilot.agents.tools import McpTools
+from incidentpilot.harness import approvals
 from incidentpilot.harness.audit import PostgresAuditLog
 from incidentpilot.knowledge.retrieve import Retriever
 from incidentpilot.knowledge.settings import ROOT, KnowledgeSettings
@@ -60,7 +61,10 @@ def main() -> None:
     connections = pool(settings, size=2)
     try:
         audit = PostgresAuditLog(connections, start.incident_id, "replay", settings.audit_schema)
-        agents = build_agents(model, tools, Retriever(store, llm), settings, audit)
+        with connections.connection() as conn:
+            approvals.setup(conn)
+        stored = approvals.PostgresApprovals(connections)
+        agents = build_agents(model, tools, Retriever(store, llm), settings, audit, stored)
         with postgres_checkpointer(settings) as saver:
             graph = build_graph(agents, settings, saver)
             config: RunnableConfig = {"configurable": {"thread_id": start.incident_id}}

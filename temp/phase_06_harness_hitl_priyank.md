@@ -1,6 +1,6 @@
 # Phase 6 reading summary: harness and human approval (for Priyank)
 
-Current state (2026-12-25): **6.1 to 6.1e and 6.2 done.** Updated after every task.
+Current state (2026-12-25): **6.1 to 6.1e, 6.2 and 6.2b done.** Updated after every task.
 
 ## What Phase 6 is for
 Phase 5 made the agents work. Phase 6 makes them safe to run against a real system: they can only do what they
@@ -111,4 +111,19 @@ remediation server refuses every action until it can check a signed approval tok
 **Replay and evaluation.** A recorded run cannot wait for a person, so evaluation can switch on
 `EVAL_AUTO_APPROVE`. It approves as `eval:auto-approve` (audited), works only for replay incidents, and in replay
 nothing is sent to the remediation server. A live incident always waits.
+
+## 6.2b What an approval is bound to
+Each approval is now a row in the `approvals` table, named after the incident and the proposal version, for
+example `apr-inc-42-v1`. It records exactly what was approved: the incident, the action, its parameters and the
+proposal version. It starts as `pending` and expires 15 minutes later.
+
+- A decision has to name the approval it is for. A decision for any other approval is refused, and the incident
+  goes to a person.
+- A decision that comes after the 15 minutes marks the approval `expired`, and the incident goes to a person.
+- If the proposal is revised, the new version gets a new approval; an approval never carries over to a changed
+  proposal.
+- Just before running the action, the execute step looks at the approval again: still approved, not expired,
+  and the same incident, action, parameters and version. If anything differs, nothing is sent.
+
+In the tests the clock is a value the test moves forward ("15 minutes later") instead of waiting 15 minutes.
 

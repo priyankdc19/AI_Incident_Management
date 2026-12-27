@@ -19,6 +19,7 @@ from langchain_core.runnables import RunnableConfig
 
 from incidentpilot.agents.build import build_agents
 from incidentpilot.agents.tools import McpTools
+from incidentpilot.harness.approvals import MemoryApprovals
 from incidentpilot.harness.audit import MemoryAuditLog
 from incidentpilot.knowledge.retrieve import Retriever
 from incidentpilot.knowledge.settings import ROOT, KnowledgeSettings
@@ -92,6 +93,7 @@ def test_dev_bundle_runs_end_to_end(alert: str) -> None:
             Retriever(store, llm),
             settings,
             MemoryAuditLog(),
+            MemoryApprovals(),
         )
         with postgres_checkpointer(settings) as saver:
             graph = build_graph(agents, settings, saver)
