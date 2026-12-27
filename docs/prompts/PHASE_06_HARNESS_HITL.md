@@ -119,7 +119,7 @@
 - [x] 6.2b Approval bound to incident + action + params + version, with expiry
 - [x] 6.2c Approval endpoints; signed token; remediation server verifies it; idempotency key
 - [x] 6.2d `APPROVAL_SIGNING_KEY` documented in `.env.example`
-- [ ] 6.3 All negative tests pass (no/expired/rejected/mismatched/replayed approval, timeout, step limit)
+- [x] 6.3 All negative tests pass (no/expired/rejected/mismatched/replayed approval, timeout, step limit)
 - [ ] 6.3b Restart allowlist, no Docker access and non-blocking-session refusal tested
 - [ ] 6.4 Paused status with reason and resume rule; every investigation turn its own checkpointed step
 - [ ] 6.4b API resumes queued, running and due paused incidents; pause, resume and continue endpoints; stale-evidence note

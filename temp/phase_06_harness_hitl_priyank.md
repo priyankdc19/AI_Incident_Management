@@ -1,6 +1,6 @@
 # Phase 6 reading summary: harness and human approval (for Priyank)
 
-Current state (2026-12-25): **6.1 to 6.1e and 6.2 to 6.2d done.** Updated after every task.
+Current state (2026-12-25): **6.1 to 6.1e, 6.2 to 6.2d and 6.3 done.** Updated after every task.
 
 ## What Phase 6 is for
 Phase 5 made the agents work. Phase 6 makes them safe to run against a real system: they can only do what they
@@ -150,4 +150,20 @@ a name for one operation, so repeating the request cannot repeat the effect. Aft
 `consumed`.
 
 The token is never written to the audit log; it appears there as `<redacted>`.
+
+## 6.3 Negative tests
+These tests try to make the system do the wrong thing and check that it does not. Each one runs the whole
+workflow with the real approval step, execute step, harness and remediation server; only the demo app's admin API
+and restart endpoint are fakes that count the requests they get. "Nothing ran" means they got none.
+
+- No decision yet, a rejection, an expired approval, a decision for a different approval, a record edited while
+  waiting, or a token the server cannot verify: nothing runs and the incident is handed to a person.
+- The same approval used twice, or the same token sent again: the action runs once.
+- The action takes longer than the harness waits: the harness retries, the server says this approval is already
+  being executed, and the incident is handed over. The action ran once.
+- A loop that never finds enough evidence hits the step limit and stops before any approval is even asked for.
+- Every request that reached the demo app has an audit row written before it was sent.
+
+One fix came out of this: an approval now counts as used as soon as it is sent, even if no answer comes back,
+because the action may have happened (decision 60).
 

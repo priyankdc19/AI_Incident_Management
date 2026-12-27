@@ -63,11 +63,14 @@ class ExecutionAgent:
             )
             return _stop(f"execution refused: {problem}")
         args["approval_token"] = sign(_grant(approval), self.signing_key)
-        result = self.tools.call("execute_action", args)
+        try:
+            result = self.tools.call("execute_action", args)
+        finally:
+            # once sent, the approval is used up whatever the answer: after a timeout the
+            # server may have run it, and a new attempt needs a new approval
+            self.approvals.save(approval.model_copy(update={"status": "consumed"}))
         if not result.ok:
             return _stop(f"execution failed: {result.data.get('error', result.data)}")
-        # the server claimed this approval: it can never be used again
-        self.approvals.save(approval.model_copy(update={"status": "consumed"}))
         if not result.data.get("succeeded"):
             code, answer = result.data.get("status_code"), result.data.get("response")
             return _stop(f"execution failed: the target answered {code}: {answer}")

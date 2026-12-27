@@ -118,7 +118,7 @@ sequenceDiagram
         L-->>R: first result, nothing run
     end
     R-->>G: result
-    G->>G: record consumed, then verify with independent queries
+    G->>G: record consumed (once sent, whatever the answer), then verify with independent queries
 ```
 
 ## 5. Pause and resume (planned, 6.4)

@@ -599,4 +599,12 @@ Each entry: date · decision · why · alternatives considered.
     Alternatives: a token issued at decision time and kept in the state (a longer-lived credential in the
     checkpoint), asymmetric signatures (one key holder on each side here, so HMAC is enough), idempotency in
     IncidentPilot only (the server is the second lock and must not trust its caller).
+60. **2026-12-27 · An approval is used up once it is sent.** Decision 59 marked the record `consumed` only after a
+    successful answer. The negative tests (6.3) showed the gap: if `execute_action` times out, the server may
+    already have claimed the approval and run the action, yet the record stayed `approved`. The server's ledger
+    still prevented a second run, but the harness should not depend on that alone. The execute step now saves
+    `consumed` as soon as the call has been sent, whatever the answer (timeout, unreachable server, refusal,
+    failure); a new attempt needs a new proposal version and a new human approval. Alternative: leave it
+    `approved` and let a later retry get the server's stored result (rejected: an approval would stay usable after
+    its effect is unknown).
 

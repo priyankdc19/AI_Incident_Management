@@ -19,12 +19,13 @@ from incidentpilot.agents.investigation import FINISH, InvestigationAgent
 from incidentpilot.agents.prompting import compact, fence
 from incidentpilot.agents.remediation import RemediationAgent
 from incidentpilot.agents.structured import ask
-from incidentpilot.agents.tools import McpTools, ToolResult
+from incidentpilot.agents.tools import UNREACHABLE, McpTools, ToolResult
 from incidentpilot.agents.triage import TriageAgent
 from incidentpilot.agents.verification import VerificationAgent
 from incidentpilot.harness.approvals import MemoryApprovals, approval_id, new_approval
 from incidentpilot.harness.audit import MemoryAuditLog
 from incidentpilot.harness.limits import Limits
+from incidentpilot.harness.policy import CallPolicy, ToolUnavailableError
 from incidentpilot.knowledge.retrieve import Hit, IncidentContext, Knowledge, Retriever, Usage
 from incidentpilot.workflow.graph import build_graph
 from incidentpilot.workflow.settings import WorkflowSettings
@@ -661,3 +662,27 @@ def test_a_revision_shows_the_comment_and_counts_the_version() -> None:
     assert update["proposal"].version == 2
     user = model.seen[0][1].text
     assert "asked for a revision" in user and "do it after 18:00" in user
+
+
+class UnreachableTools(RefusingTools):
+    def call(self, tool: str, args: dict[str, Any], timeout_s: float | None = None) -> ToolResult:
+        self.called.append(tool)
+        return ToolResult(False, {"error": UNREACHABLE}, transient=True, reached=False)
+
+
+def test_an_approval_sent_to_a_server_that_never_answers_is_used_up() -> None:
+    state, tools = _approved(), UnreachableTools("live")
+    approvals = _records(state)
+    agent = ExecutionAgent(
+        cast(McpTools, tools),
+        MemoryAuditLog(),
+        approvals,
+        lambda: NOW,
+        KEY,
+        CallPolicy(retries=2, backoff_s=0.0),
+    )
+    with pytest.raises(ToolUnavailableError):
+        agent(state)
+    assert tools.called == ["execute_action"] * 3
+    record = approvals.get("apr-inc-1-v1")
+    assert record is not None and record.status == "consumed"
