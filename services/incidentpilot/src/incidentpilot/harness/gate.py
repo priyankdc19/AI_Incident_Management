@@ -1,14 +1,17 @@
 """A step's view of the MCP tools: it lists and calls only the tools on its allowlist, checks the
 arguments against the tool's input schema, calls with the policy's timeout, retries and result
-cap, and writes every call, refusals included, to the audit log."""
+cap, flags instruction-like text in results, and writes every call, refusals included,
+to the audit log."""
 
 import logging
 import time
+from dataclasses import replace
 from typing import Any, Protocol
 
 from incidentpilot.agents.tools import Mode, ToolResult
 from incidentpilot.harness.allowlist import ALLOWED, CHANGES, SERVERS, Step
 from incidentpilot.harness.audit import AuditEntry, AuditLog, Outcome
+from incidentpilot.harness.injection import flags
 from incidentpilot.harness.policy import CallPolicy, ToolUnavailableError, cap
 from incidentpilot.harness.schema import ArgsCheck
 
@@ -54,17 +57,25 @@ class StepTools:
             # written first, so a crash during the change still leaves a record of it
             self._record(tool, args, "requested")
         policy = self.policy
-        for attempt in range(1, policy.retries + 2):
+        attempt = 1
+        result = self.tools.call(tool, args, policy.timeout_s)
+        while result.transient and attempt <= policy.retries:
+            logger.warning("retrying %s after a transient failure", tool)
+            time.sleep(policy.backoff_s * attempt)
+            attempt += 1
             result = self.tools.call(tool, args, policy.timeout_s)
-            if not result.transient:
-                result = cap(result, policy.max_chars)
-                self._record(tool, args, "ok" if result.ok else "error", attempt, result.data)
-                return result
-            if attempt <= policy.retries:
-                logger.warning("retrying %s after a transient failure", tool)
-                time.sleep(policy.backoff_s * attempt)
-        self._record(tool, args, "unavailable", policy.retries + 1, result.data)
-        raise ToolUnavailableError(tool, policy.retries + 1)
+        if not result.reached:
+            self._record(tool, args, "unavailable", attempt, result.data)
+            raise ToolUnavailableError(tool, attempt)
+        # A data source that stays down is evidence (it is often the incident), so the agent
+        # gets that answer; only a tool server that cannot be reached stops the step.
+        result = cap(result, policy.max_chars)
+        result = replace(result, flags=tuple(flags(tool, result.data)))
+        if result.flags:
+            logger.warning("instruction-like text in %s: %s", tool, list(result.flags))
+        outcome: Outcome = "ok" if result.ok else "error"
+        self._record(tool, args, outcome, attempt, result.data, result.flags)
+        return result
 
     def _refuse(self, tool: str, args: dict[str, Any], error: str) -> ToolResult:
         result = ToolResult(ok=False, data={"error": error})
@@ -78,6 +89,7 @@ class StepTools:
         outcome: Outcome,
         attempts: int = 0,
         result: dict[str, Any] | None = None,
+        found: tuple[str, ...] = (),
     ) -> None:
         entry = AuditEntry(
             actor=f"agent:{self.step}",
@@ -87,6 +99,7 @@ class StepTools:
             args=args,
             attempts=attempts,
             result=result or {},
+            flags=found,
         )
         self.audit.record(entry)
 

@@ -12,6 +12,7 @@ from incidentpilot.agents.prompting import compact, fence, system_prompt
 from incidentpilot.agents.structured import ask
 from incidentpilot.harness.audit import AuditLog
 from incidentpilot.harness.gate import StepTools, Tools
+from incidentpilot.harness.injection import flag_events
 from incidentpilot.harness.policy import CallPolicy
 from incidentpilot.workflow.state import Evidence, IncidentState, Verification
 
@@ -56,6 +57,7 @@ class VerificationAgent:
                     ok=result.ok,
                     summary=f"verification: {tool}",
                     data=result.data,
+                    flags=list(result.flags),
                 )
             )
         proposal = state.proposal.model_dump() if state.proposal else {}
@@ -81,4 +83,12 @@ class VerificationAgent:
             )
         else:
             verification = Verification(**answer.value.model_dump())
-        return {"evidence": fresh, "verification": verification, "llm_calls": answer.calls}
+        update: dict[str, Any] = {
+            "evidence": fresh,
+            "verification": verification,
+            "llm_calls": answer.calls,
+        }
+        timeline = flag_events("verify", fresh)
+        if timeline:
+            update["timeline"] = timeline
+        return update

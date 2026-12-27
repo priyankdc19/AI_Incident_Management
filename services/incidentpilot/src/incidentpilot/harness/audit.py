@@ -26,6 +26,7 @@ class AuditEntry:
     args: dict[str, Any] = field(default_factory=dict)
     attempts: int = 0
     result: dict[str, Any] = field(default_factory=dict)
+    flags: tuple[str, ...] = ()
 
 
 class AuditLog(Protocol):
@@ -45,7 +46,7 @@ class PostgresAuditLog:
         self.connections, self.incident_id, self.source = connections, incident_id, source
         self.insert = sql.SQL(
             "INSERT INTO {}.events (incident_id, source, actor, action, tool, args, outcome, "
-            "attempts, result) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)"
+            "attempts, result, flags) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
         ).format(sql.Identifier(schema))
 
     def record(self, entry: AuditEntry) -> None:
@@ -62,6 +63,7 @@ class PostgresAuditLog:
                     entry.outcome,
                     entry.attempts,
                     Jsonb(entry.result),
+                    list(entry.flags),
                 ),
             )
 

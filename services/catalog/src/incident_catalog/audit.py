@@ -22,6 +22,8 @@ CREATE TABLE IF NOT EXISTS events (
     attempts integer NOT NULL DEFAULT 0,
     result jsonb NOT NULL DEFAULT '{}'
 );
+-- instruction-like text found in the result (decision 35); added after the first release
+ALTER TABLE events ADD COLUMN IF NOT EXISTS flags text[] NOT NULL DEFAULT '{}';
 CREATE INDEX IF NOT EXISTS events_incident ON events (incident_id, id);
 CREATE OR REPLACE FUNCTION refuse_change() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN

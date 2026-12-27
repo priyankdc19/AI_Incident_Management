@@ -533,4 +533,19 @@ Each entry: date · decision · why · alternatives considered.
     audited too, marked `replay`. Approvals and pauses (6.2, 6.4) will add their own actions to the same table.
     Alternatives: a table in `workflow` with privileges revoked (the owner can grant them back), a log file
     (easy to edit, not queryable), writing only changes (the allowlist test needs refusals recorded).
+56. **2026-12-27 · The injection flag, and which failures stop a step (corrects decision 53).** The harness checks
+    every text value of a tool result, after the size cap, against three plain patterns: an instruction to ignore
+    instructions or rules, a role change ("you are now", "from now on", "system:"), and an action code from the
+    catalog inside free text (the `list_actions` catalog itself is exempt). A match is recorded as
+    `<kind> in <path>` on the evidence, in a timeline note for the approval view and in a new `flags` column of
+    the audit row; the data reaches the model unchanged and nothing is blocked (decision 35). Run over the default
+    and error-filtered results of every read tool on all 234 bundles (3,276 calls, about 23 million characters
+    of real logs, changes, config and DB activity) it flagged nothing. Found on the way: the server's error code
+    was never read, because the MCP library puts "Error executing tool <name>: " before the JSON, so a data
+    source that timed out was not retried. Now it is, but decision 53's rule that a tool still failing after its
+    retries stops the step applies only when the MCP server itself cannot be reached. A data source still down
+    after the retries is given to the agent as an ordinary failed result, because it is often the incident
+    itself (the demo admin API does not answer while the API is down), and 20 bundles recorded exactly that.
+    Alternatives: an LLM or classifier detector (decision 35), flag only logs (planted text can come through
+    changes or config), stop on any persistent failure (would end the incidents whose evidence is an outage).
 

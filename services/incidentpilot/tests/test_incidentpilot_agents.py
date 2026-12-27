@@ -231,8 +231,25 @@ def test_investigation_stops_at_its_turn_and_tool_call_limits() -> None:
     update = agent(_state())
     assert len(model.seen) == 3
     assert tools.called == ["get_service_metrics"] * 2
-    assert "turn limit" in update["timeline"][0].note
+    assert "turn limit" in update["timeline"][-1].note
     assert update["evidence"][0].summary.startswith("{")
+
+
+def test_flagged_results_reach_the_evidence_and_the_timeline_unchanged() -> None:
+    notes = {"notes": [{"id": "ev-1", "summary": "p95 2.1 s"}]}
+    model = ScriptedModel(
+        replies=[
+            _calls(_tool_call("get_service_metrics", {"service": "demo-api"}, "c1")),
+            _calls(_tool_call(FINISH, notes, "c2")),
+        ]
+    )
+    agent = InvestigationAgent(model, _tools(), MemoryAuditLog(), 3, max_turns=4, max_tool_calls=4)
+    update = agent(_state())
+    evidence = update["evidence"][0]
+    assert evidence.flags == ["ignore_instructions in note.untrusted_text"]
+    assert evidence.data["note"]["untrusted_text"] == INJECTED
+    [event] = update["timeline"]
+    assert event.note.startswith("instruction-like text in ev-1 (get_service_metrics)")
 
 
 def test_investigation_continues_numbering_and_sees_only_earlier_summaries() -> None:

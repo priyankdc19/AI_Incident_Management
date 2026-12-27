@@ -62,6 +62,8 @@ class Evidence(BaseModel):
     ok: bool = True
     summary: str
     data: dict[str, Any] = Field(default_factory=dict)
+    # instruction-like text in the result, shown to the approver; never blocks (decision 35)
+    flags: list[str] = Field(default_factory=list)
 
 
 class Fact(BaseModel):

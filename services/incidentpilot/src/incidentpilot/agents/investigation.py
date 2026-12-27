@@ -17,6 +17,7 @@ from incidentpilot.agents.prompting import compact, fence, system_prompt
 from incidentpilot.agents.structured import model_name, record
 from incidentpilot.harness.audit import AuditLog
 from incidentpilot.harness.gate import StepTools, Tools
+from incidentpilot.harness.injection import flag_events
 from incidentpilot.harness.limits import Limits
 from incidentpilot.harness.policy import CallPolicy
 from incidentpilot.workflow.state import Evidence, IncidentState, LLMCall, TimelineEvent
@@ -129,13 +130,16 @@ class InvestigationAgent:
                 break
         for evidence in found:
             evidence.summary = (notes or {}).get(evidence.id) or evidence.summary
+        timeline = flag_events("investigate", found)
         update: dict[str, Any] = {"evidence": found, "llm_calls": calls}
         if stopped:
             update["escalation_reason"] = stopped
-            update["timeline"] = [TimelineEvent(node="investigate", note=f"stopped: {stopped}")]
+            timeline.append(TimelineEvent(node="investigate", note=f"stopped: {stopped}"))
         elif notes is None:
             note = f"turn limit reached after {used} tool calls; summaries are truncated results"
-            update["timeline"] = [TimelineEvent(node="investigate", note=note)]
+            timeline.append(TimelineEvent(node="investigate", note=note))
+        if timeline:
+            update["timeline"] = timeline
         return update
 
     def _run(self, tool: str, args: dict[str, Any], number: int) -> Evidence:
@@ -148,4 +152,5 @@ class InvestigationAgent:
             ok=result.ok,
             summary=fallback,
             data=result.data,
+            flags=list(result.flags),
         )

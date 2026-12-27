@@ -40,6 +40,7 @@ def test_entries_are_written_with_incident_source_and_time(
             args={"service": "demo-api"},
             attempts=1,
             result={"p95": 2.1},
+            flags=("role_change in lines.0.message",),
         )
     )
     audit.record(AuditEntry(actor="agent:investigation", action="tool_call", outcome="refused"))
@@ -50,6 +51,7 @@ def test_entries_are_written_with_incident_source_and_time(
         ("inc-1", "replay", "refused"),
     ]
     assert rows[0]["args"] == {"service": "demo-api"} and rows[0]["result"] == {"p95": 2.1}
+    assert rows[0]["flags"] == ["role_change in lines.0.message"] and rows[1]["flags"] == []
     assert rows[0]["at"] <= rows[1]["at"]
 
 

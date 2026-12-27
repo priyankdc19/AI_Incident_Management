@@ -20,6 +20,7 @@ logger = logging.getLogger(__name__)
 
 Mode = Literal["live", "replay"]
 TRANSIENT_CODES = frozenset({"timeout", "source_unavailable"})
+UNREACHABLE = "the tool server did not answer"
 
 
 @dataclass(frozen=True)
@@ -28,6 +29,10 @@ class ToolResult:
     data: dict[str, Any]
     # a failure worth retrying: the server or its data source did not answer in time
     transient: bool = False
+    # False when the MCP server itself could not be reached (as opposed to a data source behind it)
+    reached: bool = True
+    # instruction-like text found by the harness (`harness.injection`); the data is unchanged
+    flags: tuple[str, ...] = ()
 
 
 def _transient(error: BaseException) -> bool:
@@ -101,7 +106,7 @@ class McpTools:
             if _off_schema(error):
                 result = ToolResult(False, {"error": "the tool's answer did not match its schema"})
             elif _transient(error):
-                result = ToolResult(False, {"error": "the tool server did not answer"}, True)
+                result = ToolResult(False, {"error": UNREACHABLE}, transient=True, reached=False)
             else:
                 raise
         logger.info(
@@ -123,9 +128,10 @@ class McpTools:
 
 
 def _error_code(text: str) -> str | None:
-    """Our servers send failures as {"code": ..., "message": ...}."""
+    """Our servers send failures as {"code": ..., "message": ...}; the MCP library puts
+    "Error executing tool <name>: " in front."""
     try:
-        payload = json.loads(text)
+        payload = json.loads(text[text.find("{") :])
     except json.JSONDecodeError:
         return None
     return payload.get("code") if isinstance(payload, dict) else None
