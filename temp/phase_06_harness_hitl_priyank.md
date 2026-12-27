@@ -1,6 +1,6 @@
 # Phase 6 reading summary: harness and human approval (for Priyank)
 
-Current state (2026-12-25): **6.1 to 6.1e, 6.2 to 6.2d and 6.3 done.** Updated after every task.
+Current state (2026-12-25): **6.1 to 6.1e, 6.2 to 6.2d, 6.3 and 6.3b done.** Updated after every task.
 
 ## What Phase 6 is for
 Phase 5 made the agents work. Phase 6 makes them safe to run against a real system: they can only do what they
@@ -166,4 +166,20 @@ and restart endpoint are fakes that count the requests they get. "Nothing ran" m
 
 One fix came out of this: an approval now counts as used as soon as it is sent, even if no answer comes back,
 because the action may have happened (decision 60).
+
+## 6.3b What the remediation server can reach
+The remediation server can change things in exactly two ways: catalog actions through the demo app's admin API,
+and restarts through the fault controller's narrow restart endpoint. These tests check the walls around it.
+
+- **Restart allowlist:** even with a valid approval token, it cannot restart anything but `api` or `worker`; the
+  catalog refuses the parameters before any request is sent. The fault controller checks the same list again.
+- **No Docker access:** Docker's *socket* is the file a program talks to in order to control containers; whoever
+  can reach it can start, stop or change any container. Only the fault controller mounts it. The remediation
+  server has no Docker library and no shell commands in its code, and inside the running container there is no
+  socket and no Docker library.
+- **Each key to its own place:** the admin key only goes to the demo app, the ops key only to the restart
+  endpoint.
+- **A session that blocks nothing is not ended:** the test opens an idle session as the reporting role (the role
+  a real blocking session uses), asks the real demo app to end it, gets a refusal, and checks the session is
+  still open.
 

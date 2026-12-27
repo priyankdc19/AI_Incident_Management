@@ -1,7 +1,7 @@
 # STATUS — IncidentPilot AI
 
 **Current phase:** Phase 6 — Harness + human-in-the-loop
-**Next task:** 6.3b Restart allowlist, no Docker access and non-blocking-session refusal tested (`PHASE_06_HARNESS_HITL.md`). Pause and resume is planned as 6.4-6.4c (decision 51).
+**Next task:** 6.4 Pause and resume: `paused` status, a resume rule per kind of stop, endpoints, resume on start (`PHASE_06_HARNESS_HITL.md`; 6.4 to 6.4c, decision 51).
 
 **Blockers:** none.
 
@@ -27,7 +27,7 @@ Estimates for Phases 2–9 were revised on 2026-12-18 (see log); the phase files
 - [x] **Phase 3 — Fault campaign + datasets** (1 day + about 20 h of machine time over 2–3 nights; the pilot measured about 38 h) · `PHASE_03_DATASETS.md` — done 2026-12-23; dataset release `dataset-v1`
 - [x] **Phase 4 — MCP servers + Agentic RAG** (1 day) · `PHASE_04_MCP_RAG.md` — done 2026-12-24
 - [x] **Phase 5 — LangGraph agents + memory** (1–2 days; prompt tuning) · `PHASE_05_AGENTS_MEMORY.md` — done 2026-12-24
-- [ ] **Phase 6 — Harness + human-in-the-loop** (3 days; about 26 h of work) · `PHASE_06_HARNESS_HITL.md` — 6.1 to 6.1e, 6.2 to 6.2d, 6.3 done
+- [ ] **Phase 6 — Harness + human-in-the-loop** (3 days; about 26 h of work) · `PHASE_06_HARNESS_HITL.md` — 6.1 to 6.1e, 6.2 to 6.2d, 6.3, 6.3b done
 - [ ] **Phase 7 — Evaluation + Langfuse** (1–2 days + evaluation run time) · `PHASE_07_EVALUATION.md`
 - [ ] **Phase 8 — React dashboard + demo** (1 day) · `PHASE_08_DASHBOARD_DEMO.md`
 - [ ] **Phase 9 — Improvement agent (optional)** (1 day) · `PHASE_09_IMPROVEMENT_AGENT.md`
@@ -83,3 +83,4 @@ Estimates for Phases 2–9 were revised on 2026-12-18 (see log); the phase files
 - 2026-12-27 — 6.2b done: every approval is a record `apr-<incident>-v<version>` bound to incident, action, parameters and proposal version, expiring after 15 minutes; a decision must name its approval id, a late one expires it, and execute re-checks the record (approved, unexpired, still bound) before anything is sent, so a changed proposal never runs on an old approval. Clock injected in tests (decision 58).
 - 2026-12-27 — 6.2c and 6.2d done: `GET /approvals/pending` and `POST /approvals/{id}` (a decision resumes the waiting incident once); the execute step signs an HMAC token from the approved record, the remediation server verifies it itself (signature, expiry, same action and parameters) and claims the approval id in an `executions` ledger before calling the admin API or the restart endpoint, so a replayed token returns the first result and runs nothing; the record becomes `consumed`; the token is redacted in the audit log. `APPROVAL_SIGNING_KEY` in `.env.example`; live server checked: no token and a forged token are refused, nothing ran (decision 59).
 - 2026-12-27 — 6.3 done: negative tests drive the whole graph through the real approval and execute steps, harness and remediation MCP server (fake HTTP targets only): no, expired, rejected, mismatched, edited-while-pending and unverifiable approvals run nothing; a replayed approval and a replayed token run nothing a second time; an execution timeout is retried, finds the approval claimed and hands over with the action run once; the step limit stops before any approval; every request a target got has a `requested` audit row. Fix found: an approval is now `consumed` as soon as it is sent, whatever the answer (decision 60).
+- 2026-12-27 — 6.3b done: a valid token cannot restart anything outside api and worker (the parameters are refused before any request); only the fault controller mounts the Docker socket and no service is privileged (compose); the remediation server has no Docker client or subprocess, and the running container has no socket and no `docker` module; each key goes only to its own target; the real demo admin API refuses to end an idle reporting-role session and the session stays open.

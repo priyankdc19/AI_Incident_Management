@@ -121,7 +121,20 @@ sequenceDiagram
     G->>G: record consumed (once sent, whatever the answer), then verify with independent queries
 ```
 
-## 5. Pause and resume (planned, 6.4)
+## 5. What the remediation server can reach (6.3b)
+Tested in `test_mcp_servers_boundaries.py`, three of the checks against the running containers.
+
+```mermaid
+flowchart LR
+    R["remediation MCP server<br/>(no Docker socket, no Docker client, no shell)"]
+    R -->|"admin key: catalog actions only"| A["demo admin API"]
+    R -->|"ops key: restart only"| F["fault controller<br/>/ops/restart/api or worker"]
+    F -->|"Docker socket (only this service)"| D["demo-api / demo-worker containers"]
+    A -->|"ends a session only if it blocks others<br/>and is not a superuser"| P[("demo database")]
+    R -.->|"refused: any other service,<br/>a path in the name"| X["nothing sent"]
+```
+
+## 6. Pause and resume (planned, 6.4)
 
 An incident that stops for any reason pauses with its progress saved, and later continues from its last saved
 step. Automatic rules handle temporary problems; a person decides when a limit is reached (decision 51).
