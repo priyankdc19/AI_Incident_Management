@@ -1,7 +1,8 @@
 """The incident workflow as a LangGraph graph.
 
-triage -> investigate -> retrieve_knowledge -> diagnose -> propose_remediation -> approval
--> execute -> verify -> report. The routing is code, not the model: diagnose loops back to
+triage -> investigate -> retrieve_knowledge -> diagnose -> propose_remediation -> approval ->
+execute -> verify -> report. Each investigation turn is its own step, so a run saved in a checkpoint
+goes on from its last finished turn. The routing is code, not the model: diagnose loops back to
 investigate when it asks for more evidence (bounded), and low confidence, an agent failure or an
 `escalate_to_human` proposal go to `escalate`, which hands the incident to a person. Approval stops
 the run until a person decides: approve goes on to execute, reject hands the incident over, and a
@@ -19,6 +20,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 
 from incidentpilot.harness.limits import Limits
+from incidentpilot.harness.pause import PausedError, model_stop
 from incidentpilot.harness.policy import ToolUnavailableError
 from incidentpilot.workflow.settings import WorkflowSettings
 from incidentpilot.workflow.state import (
@@ -28,6 +30,8 @@ from incidentpilot.workflow.state import (
     TimelineEvent,
     Verification,
 )
+
+RECURSION_LIMIT = 500
 
 
 class Node(Protocol):
@@ -59,7 +63,7 @@ def _timed(name: str, node: Node) -> Node:
         update = node(state)
         seconds = round(time.perf_counter() - start, 3)
         events: list[TimelineEvent] = list(update.get("timeline", []))
-        own = [e for e in events if e.node == name]
+        own = [e for e in events if e.node == name and e.kind == "step"]
         if own:
             own[-1].seconds = seconds
         else:
@@ -70,28 +74,65 @@ def _timed(name: str, node: Node) -> Node:
 
 
 def _guarded(name: str, node: Node, limits: Limits) -> Node:
-    """The harness around an agent step: no step past the step limit or budget, and a tool that
-    stays unavailable after its retries stops the run. Either way the incident goes to a person
-    with the reason; nothing continues silently."""
+    """The harness around an agent step: no step past the step limit or budget, a tool server that
+    stays unreachable after its retries stops the step, and so does a model that is down,
+    rate-limited or out of its daily budget. A live incident pauses (`PausedError`, decision 51)
+    with nothing of the step saved, so it resumes by running the step again; a replay hands the
+    incident to a person with the reason. Nothing continues silently."""
 
     def run(state: IncidentState) -> dict[str, Any]:
+        live = state.source == "live"
         reason = limits.breach(state)
+        if reason is not None and live:
+            raise PausedError("step_limit" if limits.step_breach(state) else "budget", reason)
         if reason is None:
             try:
                 return node(state)
             except ToolUnavailableError as error:
+                if live:
+                    raise PausedError("tool_server", str(error)) from error
                 reason = str(error)
+            except Exception as error:
+                pause = model_stop(error) if live else None
+                if pause is None:
+                    raise
+                raise pause from error
         note = TimelineEvent(node=name, note=f"stopped: {reason}")
-        return {"escalation_reason": reason, "timeline": [note]}
+        update: dict[str, Any] = {"escalation_reason": reason, "timeline": [note]}
+        if state.round_evidence:
+            # a round cut short keeps what it found, for the report
+            update |= {"evidence": state.round_evidence, "round_evidence": [], "round_turns": []}
+        return update
 
     return run
 
 
 def _investigate(node: Node) -> Node:
+    """An investigation turn. The round's time adds up over its turns; the round gets one
+    timeline entry and counts as one step, when it ends."""
+
     def run(state: IncidentState) -> dict[str, Any]:
-        return {**node(state), "investigation_rounds": state.investigation_rounds + 1}
+        start = time.perf_counter()
+        update = node(state)
+        seconds = state.round_seconds + time.perf_counter() - start
+        if update.get("round_turns"):
+            return {**update, "round_seconds": seconds}
+        events: list[TimelineEvent] = list(update.get("timeline", []))
+        own = [e for e in events if e.node == "investigate" and e.kind == "step"]
+        if own:
+            own[-1].seconds = round(seconds, 3)
+        else:
+            events.append(TimelineEvent(node="investigate", seconds=round(seconds, 3)))
+        rounds = state.investigation_rounds + 1
+        return {**update, "timeline": events, "round_seconds": 0.0, "investigation_rounds": rounds}
 
     return run
+
+
+def after_investigate(state: IncidentState) -> str:
+    if state.escalation_reason:
+        return "escalate"
+    return "investigate" if state.round_turns else "retrieve_knowledge"
 
 
 def escalate(state: IncidentState) -> dict[str, Any]:
@@ -200,7 +241,7 @@ def build_graph(
 
     graph = StateGraph(IncidentState)
     graph.add_node("triage", step("triage", agents.triage))
-    graph.add_node("investigate", step("investigate", _investigate(agents.investigate)))
+    graph.add_node("investigate", _guarded("investigate", _investigate(agents.investigate), limits))
     graph.add_node("retrieve_knowledge", step("retrieve_knowledge", agents.retrieve_knowledge))
     graph.add_node("diagnose", step("diagnose", agents.diagnose))
     graph.add_node("propose_remediation", step("propose_remediation", agents.propose_remediation))
@@ -215,7 +256,7 @@ def build_graph(
         "triage", _next_or_escalate("investigate"), ["investigate", "escalate"]
     )
     graph.add_conditional_edges(
-        "investigate", _next_or_escalate("retrieve_knowledge"), ["retrieve_knowledge", "escalate"]
+        "investigate", after_investigate, ["investigate", "retrieve_knowledge", "escalate"]
     )
     graph.add_conditional_edges(
         "retrieve_knowledge", _next_or_escalate("diagnose"), ["diagnose", "escalate"]
@@ -240,4 +281,6 @@ def build_graph(
         graph.add_node("remember", _timed("remember", remember))
         graph.add_edge("report", "remember")
         graph.add_edge("remember", END)
-    return graph.compile(checkpointer=checkpointer)
+    # Every investigation turn is a graph step, so one run takes more than LangGraph's default of
+    # 25; the harness's own step limit and turn limits are what bound a run.
+    return graph.compile(checkpointer=checkpointer).with_config(recursion_limit=RECURSION_LIMIT)

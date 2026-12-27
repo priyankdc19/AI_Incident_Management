@@ -607,4 +607,23 @@ Each entry: date · decision · why · alternatives considered.
     failure); a new attempt needs a new proposal version and a new human approval. Alternative: leave it
     `approved` and let a later retry get the server's stored result (rejected: an approval would stay usable after
     its effect is unknown).
+61. **2026-12-27 · How a live incident pauses (decision 51, first part).** The harness raises `PausedError` before
+    the step that cannot run (the step limit or the incident's budget is reached, the tool server stays
+    unreachable after its retries, or the model is down, rate-limited or out of its daily budget). LangGraph saves
+    nothing for a step that raised, so the checkpoint ends at the last finished step, and continuing (`invoke` with
+    no input) runs the stopped step again; nothing new is needed in the graph to resume. The pause is recorded on
+    the incident, not in the graph state: status `paused`, its kind, reason, the time it may resume by itself
+    (back-off of 1, 5, 15 then 30 minutes for model and tool-server outages, 00:00 UTC for the model's daily budget,
+    none when a person must decide) and a count of automatic pauses in a row for the back-off; each pause and resume
+    is audited. Only model errors worth waiting out pause (`model_stop`: rate limits, connection errors, timeouts,
+    5xx, a 403 that names the budget); any other error is a bug and fails the incident as before. A person who
+    continues a step-limit or budget pause adds an allowance in the state, worth one more full step and
+    token/cost budget. Each investigation turn is now its own graph step, its conversation kept in the state as
+    plain records (not LangChain messages, so the checkpoint serializer's allowlist stays small); the round still
+    counts as one step and gets one timeline entry, and the graph's recursion limit is raised to 500 because the
+    harness's own limits are what bound a run. Replays and evaluation runs never pause: they hand over as before,
+    so scores do not depend on waiting. Found while testing: the injection flag notes (decision 56) were counted as
+    steps by the step limit; timeline entries now have a kind, and only `step` entries count. Alternatives: an
+    `interrupt()` for every pause (it resumes only with a value and mixes pauses with approvals), catching errors
+    inside each agent (each would need its own resume logic).
 

@@ -18,7 +18,6 @@ from incidentpilot.agents.triage import TriageAgent
 from incidentpilot.agents.verification import VerificationAgent
 from incidentpilot.harness.approvals import Approvals, Clock, utc_now
 from incidentpilot.harness.audit import AuditLog
-from incidentpilot.harness.limits import Limits
 from incidentpilot.harness.policy import CallPolicy
 from incidentpilot.knowledge.retrieve import Retriever
 from incidentpilot.workflow.graph import Agents
@@ -45,7 +44,6 @@ def build_agents(
             max_turns=settings.investigation_max_turns,
             max_tool_calls=settings.investigation_max_tool_calls,
             policy=policy,
-            limits=Limits.from_settings(settings),
         ),
         retrieve_knowledge=KnowledgeAgent(retriever, model_name(model)),
         diagnose=DiagnosisAgent(model, settings.max_investigation_loops),

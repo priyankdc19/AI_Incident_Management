@@ -137,11 +137,28 @@ class LLMCall(BaseModel):
     seconds: float = 0.0
 
 
+class ToolCallRecord(BaseModel):
+    id: str
+    name: str
+    args: dict[str, Any] = Field(default_factory=dict)
+
+
+class InvestigationTurn(BaseModel):
+    """One model turn of an investigation round and what each tool call answered, saved so a
+    resumed round goes on from its last finished turn (decision 51)."""
+
+    reply: str = ""
+    tool_calls: list[ToolCallRecord] = Field(default_factory=list)
+    results: list[str] = Field(default_factory=list)
+
+
 class TimelineEvent(BaseModel):
     at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     node: str
     seconds: float = 0.0
     note: str = ""
+    # "note": something to show next to a step, not a run of it (the step limit counts steps)
+    kind: Literal["step", "note"] = "step"
 
 
 class IncidentState(BaseModel):
@@ -152,6 +169,11 @@ class IncidentState(BaseModel):
     triage: Triage | None = None
     evidence: Annotated[list[Evidence], operator.add] = Field(default_factory=list)
     investigation_rounds: int = 0
+    # the round in progress: its turns, the evidence found so far and its time; empty between
+    # rounds (each turn is its own checkpointed step)
+    round_turns: list[InvestigationTurn] = Field(default_factory=list)
+    round_evidence: list[Evidence] = Field(default_factory=list)
+    round_seconds: float = 0.0
     knowledge: Knowledge | None = None
     diagnosis: Diagnosis | None = None
     proposal: RemediationProposal | None = None
@@ -165,6 +187,8 @@ class IncidentState(BaseModel):
     report: str | None = None
     timeline: Annotated[list[TimelineEvent], operator.add] = Field(default_factory=list)
     llm_calls: Annotated[list[LLMCall], operator.add] = Field(default_factory=list)
+    # how many times a person allowed another full step and token/cost budget after a pause
+    allowances: int = 0
 
 
 # Every class a checkpoint may contain; the checkpointer refuses to rebuild anything else.
@@ -180,6 +204,8 @@ STATE_TYPES: tuple[type[BaseModel], ...] = (
     Verification,
     ApprovalDecision,
     TimelineEvent,
+    ToolCallRecord,
+    InvestigationTurn,
     LLMCall,
     Knowledge,
     Hit,

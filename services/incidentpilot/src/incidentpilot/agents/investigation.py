@@ -1,7 +1,10 @@
 """Investigation: the model chooses MCP tools itself, in a bounded loop, then summarises each
 result.
 
-Each tool result becomes evidence with an id. Within the round the model sees results in full
+Each call is one model turn and is its own checkpointed workflow step: the round's turns are kept
+in the state, so a paused or crashed round goes on from its last finished turn (decision 51). The
+harness checks the step limit and the budget before every turn. Each tool result becomes evidence
+with an id. Within the round the model sees results in full
 (fenced); later steps see only the one-line summaries it writes in `finish_investigation`.
 """
 
@@ -18,9 +21,14 @@ from incidentpilot.agents.structured import model_name, record
 from incidentpilot.harness.audit import AuditLog
 from incidentpilot.harness.gate import StepTools, Tools
 from incidentpilot.harness.injection import flag_events
-from incidentpilot.harness.limits import Limits
 from incidentpilot.harness.policy import CallPolicy
-from incidentpilot.workflow.state import Evidence, IncidentState, LLMCall, TimelineEvent
+from incidentpilot.workflow.state import (
+    Evidence,
+    IncidentState,
+    InvestigationTurn,
+    TimelineEvent,
+    ToolCallRecord,
+)
 
 VERSION = "v1"
 FINISH = "finish_investigation"
@@ -57,10 +65,9 @@ class InvestigationAgent:
         max_turns: int,
         max_tool_calls: int,
         policy: CallPolicy | None = None,
-        limits: Limits | None = None,
     ) -> None:
         self.tools = StepTools(tools, "investigation", audit, policy)
-        self.rounds_total, self.limits = rounds_total, limits or Limits()
+        self.rounds_total = rounds_total
         self.max_turns, self.max_tool_calls = max_turns, max_tool_calls
         specs = self.tools.specs()
         self.model = model
@@ -81,63 +88,67 @@ class InvestigationAgent:
         )
         return "\n\n".join(parts)
 
-    def __call__(self, state: IncidentState) -> dict[str, Any]:
-        messages: list[BaseMessage] = [
-            SystemMessage(self.system),
-            HumanMessage(self._user(state)),
-        ]
-        calls: list[LLMCall] = []
-        found: list[Evidence] = []
-        notes: dict[str, str] | None = None
-        used = 0
-        stopped: str | None = None
-        for _ in range(self.max_turns):
-            stopped = self.limits.budget_breach([*state.llm_calls, *calls])
-            if stopped:
-                break
-            start = time.perf_counter()
-            reply = self.bound.invoke(messages)
-            if not isinstance(reply, AIMessage):
-                raise TypeError(f"chat model returned {type(reply).__name__}")
-            seconds = time.perf_counter() - start
-            calls.append(record("investigation", VERSION, reply, model_name(self.model), seconds))
-            messages.append(reply)
-            if not reply.tool_calls:
+    def _messages(self, state: IncidentState) -> list[BaseMessage]:
+        """The round's conversation so far, rebuilt from the saved turns."""
+        messages: list[BaseMessage] = [SystemMessage(self.system), HumanMessage(self._user(state))]
+        for turn in state.round_turns:
+            calls = [{"name": c.name, "args": c.args, "id": c.id} for c in turn.tool_calls]
+            messages.append(AIMessage(content=turn.reply, tool_calls=calls))
+            if not turn.tool_calls:
                 messages.append(HumanMessage(NUDGE))
-                continue
-            for call in reply.tool_calls:
-                name, args, call_id = call["name"], call["args"], call["id"] or ""
-                if name == FINISH:
-                    try:
-                        finish = Finish.model_validate(args)
-                    except ValidationError as error:
-                        content = f"could not read the notes: {error.errors()[0]['msg']}"
-                    else:
-                        notes = {n.id: n.summary for n in finish.notes}
-                        content = "recorded"
-                elif name not in self.tools.allowed:
-                    # the gate refuses it and writes the attempt to the audit log
-                    content = self.tools.call(name, args).data["error"]
-                elif used >= self.max_tool_calls:
-                    content = f"refused: the tool-call limit for this round is used; call {FINISH}"
+            for call, result in zip(turn.tool_calls, turn.results, strict=True):
+                messages.append(ToolMessage(result, tool_call_id=call.id))
+        return messages
+
+    def __call__(self, state: IncidentState) -> dict[str, Any]:
+        """One model turn and its tool calls. The round ends when the model writes its notes or
+        the turn limit is reached; until then the turn is saved and the next one follows."""
+        found = list(state.round_evidence)
+        start = time.perf_counter()
+        reply = self.bound.invoke(self._messages(state))
+        if not isinstance(reply, AIMessage):
+            raise TypeError(f"chat model returned {type(reply).__name__}")
+        seconds = time.perf_counter() - start
+        call_record = record("investigation", VERSION, reply, model_name(self.model), seconds)
+        turn = InvestigationTurn(reply=reply.content if isinstance(reply.content, str) else "")
+        notes: dict[str, str] | None = None
+        for call in reply.tool_calls:
+            name, args, call_id = call["name"], call["args"], call["id"] or ""
+            if name == FINISH:
+                try:
+                    finish = Finish.model_validate(args)
+                except ValidationError as error:
+                    content = f"could not read the notes: {error.errors()[0]['msg']}"
                 else:
-                    used += 1
-                    evidence = self._run(name, args, len(state.evidence) + len(found) + 1)
-                    found.append(evidence)
-                    content = f"evidence id {evidence.id}\n" + fence(name, compact(evidence.data))
-                messages.append(ToolMessage(content, tool_call_id=call_id))
-            if notes is not None:
-                break
+                    notes = {n.id: n.summary for n in finish.notes}
+                    content = "recorded"
+            elif name not in self.tools.allowed:
+                # the gate refuses it and writes the attempt to the audit log
+                content = self.tools.call(name, args).data["error"]
+            elif len(found) >= self.max_tool_calls:
+                content = f"refused: the tool-call limit for this round is used; call {FINISH}"
+            else:
+                evidence = self._run(name, args, len(state.evidence) + len(found) + 1)
+                found.append(evidence)
+                content = f"evidence id {evidence.id}\n" + fence(name, compact(evidence.data))
+            turn.tool_calls.append(ToolCallRecord(id=call_id, name=name, args=args))
+            turn.results.append(content)
+        turns = [*state.round_turns, turn]
+        if notes is None and len(turns) < self.max_turns:
+            return {"round_turns": turns, "round_evidence": found, "llm_calls": [call_record]}
         for evidence in found:
             evidence.summary = (notes or {}).get(evidence.id) or evidence.summary
         timeline = flag_events("investigate", found)
-        update: dict[str, Any] = {"evidence": found, "llm_calls": calls}
-        if stopped:
-            update["escalation_reason"] = stopped
-            timeline.append(TimelineEvent(node="investigate", note=f"stopped: {stopped}"))
-        elif notes is None:
+        if notes is None:
+            used = len(found)
             note = f"turn limit reached after {used} tool calls; summaries are truncated results"
             timeline.append(TimelineEvent(node="investigate", note=note))
+        update: dict[str, Any] = {
+            "evidence": found,
+            "llm_calls": [call_record],
+            "round_turns": [],
+            "round_evidence": [],
+        }
         if timeline:
             update["timeline"] = timeline
         return update

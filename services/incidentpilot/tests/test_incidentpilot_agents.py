@@ -5,11 +5,15 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, cast
 
+import httpx2
+import openai
 import pytest
 from incident_catalog.approval_token import verify
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, SystemMessage, ToolMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
+from langchain_core.runnables import RunnableConfig
+from langgraph.checkpoint.memory import InMemorySaver
 from pydantic import Field
 
 from incidentpilot.agents.build import build_agents
@@ -24,10 +28,10 @@ from incidentpilot.agents.triage import TriageAgent
 from incidentpilot.agents.verification import VerificationAgent
 from incidentpilot.harness.approvals import MemoryApprovals, approval_id, new_approval
 from incidentpilot.harness.audit import MemoryAuditLog
-from incidentpilot.harness.limits import Limits
+from incidentpilot.harness.pause import PausedError
 from incidentpilot.harness.policy import CallPolicy, ToolUnavailableError
 from incidentpilot.knowledge.retrieve import Hit, IncidentContext, Knowledge, Retriever, Usage
-from incidentpilot.workflow.graph import build_graph
+from incidentpilot.workflow.graph import Agents, build_graph
 from incidentpilot.workflow.settings import WorkflowSettings
 from incidentpilot.workflow.state import (
     Alert,
@@ -190,6 +194,23 @@ def test_structured_call_gives_up_after_the_retry() -> None:
     assert update["escalation_reason"].startswith("triage output was invalid twice")
 
 
+def _round(agent: InvestigationAgent, state: IncidentState) -> dict[str, Any]:
+    """Run turns until the round ends, as the graph does (each turn is its own step); returns the
+    round's evidence, model calls and timeline."""
+    calls: list[LLMCall] = []
+    while True:
+        update = agent(state)
+        calls += update["llm_calls"]
+        if not update.get("round_turns"):
+            return {**update, "llm_calls": calls}
+        state = state.model_copy(
+            update={
+                "round_turns": update["round_turns"],
+                "round_evidence": update["round_evidence"],
+            }
+        )
+
+
 def test_investigation_collects_evidence_and_refuses_tools_outside_its_allowlist() -> None:
     notes = {"notes": [{"id": "ev-1", "summary": "p95 2.1 s"}, {"id": "ev-2", "summary": "ok"}]}
     model = ScriptedModel(
@@ -206,7 +227,7 @@ def test_investigation_collects_evidence_and_refuses_tools_outside_its_allowlist
     agent = InvestigationAgent(
         model, cast(McpTools, tools), audit, 3, max_turns=8, max_tool_calls=10
     )
-    update = agent(_state())
+    update = _round(agent, _state())
     assert [(e.tool, e.outcome) for e in audit.entries] == [
         ("get_service_metrics", "ok"),
         ("execute_action", "refused"),
@@ -234,7 +255,7 @@ def test_investigation_stops_at_its_turn_and_tool_call_limits() -> None:
     agent = InvestigationAgent(
         model, cast(McpTools, tools), MemoryAuditLog(), 3, max_turns=3, max_tool_calls=2
     )
-    update = agent(_state())
+    update = _round(agent, _state())
     assert len(model.seen) == 3
     assert tools.called == ["get_service_metrics"] * 2
     assert "turn limit" in update["timeline"][-1].note
@@ -250,7 +271,7 @@ def test_flagged_results_reach_the_evidence_and_the_timeline_unchanged() -> None
         ]
     )
     agent = InvestigationAgent(model, _tools(), MemoryAuditLog(), 3, max_turns=4, max_tool_calls=4)
-    update = agent(_state())
+    update = _round(agent, _state())
     evidence = update["evidence"][0]
     assert evidence.flags == ["ignore_instructions in note.untrusted_text"]
     assert evidence.data["note"]["untrusted_text"] == INJECTED
@@ -268,7 +289,7 @@ def test_investigation_continues_numbering_and_sees_only_earlier_summaries() -> 
     )
     earlier = [e.model_copy(update={"data": {"secret_raw": "x" * 50}}) for e in EVIDENCE]
     agent = InvestigationAgent(model, _tools(), MemoryAuditLog(), 3, max_turns=8, max_tool_calls=10)
-    update = agent(_state(evidence=earlier, investigation_rounds=1))
+    update = _round(agent, _state(evidence=earlier, investigation_rounds=1))
     assert update["evidence"][0].id == "ev-3"
     user = model.seen[0][1].text
     assert "pool 10 of 10 in use" in user
@@ -444,25 +465,6 @@ def test_replay_tools_reach_the_real_mcp_servers() -> None:
     assert "execute_action" not in names
     result = tools.call("get_dependency_health", {})
     assert result.ok and result.data
-
-
-def test_investigation_stops_when_the_incident_budget_is_spent() -> None:
-    model = ScriptedModel(replies=[])
-    spent = LLMCall(agent="triage", prompt_version="v1", model="m", prompt_tokens=50)
-    state = _state().model_copy(update={"llm_calls": [spent]})
-    agent = InvestigationAgent(
-        model,
-        _tools(),
-        MemoryAuditLog(),
-        3,
-        max_turns=8,
-        max_tool_calls=10,
-        limits=Limits(max_tokens=50),
-    )
-    update = agent(state)
-    assert model.seen == []
-    assert update["escalation_reason"] == "token budget reached: 50 of 50"
-    assert update["timeline"][0].note == "stopped: token budget reached: 50 of 50"
 
 
 NOW = datetime(2026, 12, 27, 9, 0, tzinfo=UTC)
@@ -686,3 +688,73 @@ def test_an_approval_sent_to_a_server_that_never_answers_is_used_up() -> None:
     assert tools.called == ["execute_action"] * 3
     record = approvals.get("apr-inc-1-v1")
     assert record is not None and record.status == "consumed"
+
+
+class FlakyModel(ScriptedModel):
+    """A scripted model whose call number `fail_at` fails once with a connection error."""
+
+    fail_at: int
+    failed: bool = False
+
+    def _generate(
+        self, messages: list[BaseMessage], stop: Any = None, run_manager: Any = None, **kw: Any
+    ) -> ChatResult:
+        if len(self.seen) == self.fail_at and not self.failed:
+            self.failed = True
+            raise openai.APIConnectionError(request=httpx2.Request("POST", "https://openrouter.ai"))
+        return super()._generate(messages, stop, run_manager, **kw)
+
+
+def test_a_paused_investigation_round_goes_on_from_its_last_finished_turn() -> None:
+    notes = {"notes": [{"id": f"ev-{i}", "summary": f"note {i}"} for i in (1, 2, 3)]}
+    model = FlakyModel(
+        fail_at=2,
+        replies=[
+            _calls(_tool_call("get_service_metrics", {"service": "demo-api"}, "c1")),
+            _calls(_tool_call("get_db_activity", {}, "c2")),
+            _calls(_tool_call("get_error_patterns", {}, "c3")),
+            _calls(_tool_call(FINISH, notes, "c4")),
+        ],
+    )
+    tools = FakeTools("live")
+    investigate = InvestigationAgent(
+        model, cast(McpTools, tools), MemoryAuditLog(), 3, max_turns=8, max_tool_calls=10
+    )
+    agents = Agents(
+        triage=lambda state: {"triage": Triage(severity="sev2", signal="latency", summary="s")},
+        investigate=investigate,
+        retrieve_knowledge=lambda state: {},
+        diagnose=lambda state: {"escalation_reason": "stop after the round"},
+        propose_remediation=lambda state: {},
+        approval=lambda state: {},
+        execute=lambda state: {},
+        verify=lambda state: {},
+        report=lambda state: {"report": "r"},
+    )
+    graph = build_graph(agents, WorkflowSettings(_env_file=None), InMemorySaver())
+    config: RunnableConfig = {"configurable": {"thread_id": "inc-1"}}
+    start = _state().model_copy(update={"source": "live"})
+    with pytest.raises(PausedError) as stop:
+        graph.invoke(start, config)
+    assert stop.value.kind == "model"
+    saved = IncidentState.model_validate(graph.get_state(config).values)
+    assert len(saved.round_turns) == 2 and [e.id for e in saved.round_evidence] == ["ev-1", "ev-2"]
+    assert saved.evidence == [] and saved.investigation_rounds == 0
+
+    final = IncidentState.model_validate(graph.invoke(None, config))
+    # the two finished turns were not run again: three tool calls in all, not five
+    assert tools.called == ["get_service_metrics", "get_db_activity", "get_error_patterns"]
+    resumed = model.seen[2]
+    assert [type(m).__name__ for m in resumed] == [
+        "SystemMessage",
+        "HumanMessage",
+        "AIMessage",
+        "ToolMessage",
+        "AIMessage",
+        "ToolMessage",
+    ]
+    assert [e.summary for e in final.evidence] == ["note 1", "note 2", "note 3"]
+    assert final.investigation_rounds == 1 and final.round_turns == []
+    steps = [e.node for e in final.timeline if e.kind == "step"]
+    assert steps.count("investigate") == 1  # the flag notes are notes, not steps
+    assert len(final.llm_calls) == 4

@@ -1,6 +1,6 @@
 # Phase 6 reading summary: harness and human approval (for Priyank)
 
-Current state (2026-12-25): **6.1 to 6.1e, 6.2 to 6.2d, 6.3 and 6.3b done.** Updated after every task.
+Current state (2026-12-25): **6.1 to 6.1e, 6.2 to 6.2d, 6.3, 6.3b and 6.4 done.** Updated after every task.
 
 ## What Phase 6 is for
 Phase 5 made the agents work. Phase 6 makes them safe to run against a real system: they can only do what they
@@ -182,4 +182,26 @@ and restarts through the fault controller's narrow restart endpoint. These tests
 - **A session that blocks nothing is not ended:** the test opens an idle session as the reporting role (the role
   a real blocking session uses), asks the real demo app to end it, gets a refusal, and checks the session is
   still open.
+
+## 6.4 Pausing instead of giving up
+Before, a live incident that hit a problem (the model down, the tool server unreachable, the budget used up) was
+handed to a person, and its work was lost. Now it *pauses* and can continue later from where it stopped.
+
+**How.** LangGraph saves a checkpoint after every finished step. The harness checks, just before a step runs,
+whether it can run; if not, it raises a "paused" error. LangGraph saves nothing for a step that raised, so the
+saved checkpoint ends at the last finished step. Continuing later simply runs the stopped step again.
+
+**Each kind of pause has a resume rule.**
+- The model or the tool server is down, or the model is rate-limited: try again after 1, 5, 15, then every 30
+  minutes (a *back-off*: waiting longer each time, so a long outage is not hammered).
+- The model's daily budget is used up: wait until it resets at midnight UTC.
+- The incident's own step limit or cost budget is reached: a person decides to give it more or hand it over.
+- Waiting for an approval is not a pause; it is the approval step from 6.2.
+
+**Every investigation turn is a saved step now.** Before, a whole investigation round (up to 8 model turns) was
+one step, so a stop in the middle repeated all of it. Now each turn's question and the tools' answers are kept in
+the state, and a resumed round goes on from its last finished turn.
+
+Evaluation runs never pause; they hand the incident over as before, so their scores do not depend on waiting.
+Resuming by itself, the pause and resume buttons and the note about stale evidence come in 6.4b.
 

@@ -2,7 +2,7 @@
 Qdrant."""
 
 from collections.abc import Iterator
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 
 import pytest
@@ -317,3 +317,49 @@ def test_a_decided_or_unknown_approval_cannot_be_decided(
     bad = client.post(f"/approvals/{approval_id}", json={"decision": "approve_all", "by": "a"})
     assert bad.status_code == 422
     assert resumed.decisions == []
+
+
+# Pauses (6.4): recorded on the incident with a kind, a reason and when it may resume.
+
+
+def test_a_pause_is_recorded_with_its_resume_time_and_back_off(
+    client: TestClient, connections: Pool
+) -> None:
+    incident_id = client.post("/alerts", json=_webhook(FIRING)).json()["created"][0]
+    now = datetime(2026, 12, 27, 9, 0, tzinfo=UTC)
+    with connections.connection() as conn:
+        first = incidents.pause(conn, incident_id, "tool_server", "server down", now)
+        incidents.set_status(conn, incident_id, "running")
+        second = incidents.pause(conn, incident_id, "tool_server", "still down", now)
+        row = incidents.get(conn, incident_id)
+    assert (first, second) == (now + timedelta(minutes=1), now + timedelta(minutes=5))
+    assert row is not None and row.status == "paused" and row.pauses == 2
+    assert (row.pause_kind, row.pause_reason, row.resume_at) == (
+        "tool_server",
+        "still down",
+        second,
+    )
+
+    with connections.connection() as conn:
+        waits = incidents.pause(conn, incident_id, "budget", "cost budget reached", now)
+        row = incidents.get(conn, incident_id)
+    assert waits is None and row is not None and row.resume_at is None and row.pauses == 2
+
+    with connections.connection() as conn:
+        incidents.set_status(conn, incident_id, "done", outcome="resolved")
+        row = incidents.get(conn, incident_id)
+    assert row is not None and row.pause_kind is None and row.pauses == 0
+
+
+def test_setup_adds_the_pause_columns_to_an_existing_table(connections: Pool) -> None:
+    with connections.connection() as conn:
+        conn.execute("ALTER TABLE incidents DROP COLUMN pause_kind, DROP COLUMN pauses")
+        incidents.setup(conn)
+        names = {
+            r["column_name"]
+            for r in conn.execute(
+                "SELECT column_name FROM information_schema.columns "
+                "WHERE table_name = 'incidents' AND table_schema = current_schema()"
+            ).fetchall()
+        }
+    assert {"pause_kind", "pause_reason", "resume_at", "pauses"} <= names

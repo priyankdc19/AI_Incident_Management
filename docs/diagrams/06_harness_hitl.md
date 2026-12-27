@@ -134,23 +134,29 @@ flowchart LR
     R -.->|"refused: any other service,<br/>a path in the name"| X["nothing sent"]
 ```
 
-## 6. Pause and resume (planned, 6.4)
+## 6. Pause and resume (6.4 built; 6.4b planned)
 
 An incident that stops for any reason pauses with its progress saved, and later continues from its last saved
-step. Automatic rules handle temporary problems; a person decides when a limit is reached (decision 51).
+step. Automatic rules handle temporary problems; a person decides when a limit is reached (decision 51). Built in
+6.4 (solid): the harness raises the pause before the stopped step, so the checkpoint ends at the last finished
+step (every investigation turn is one); the runner records the kind, the reason and the resume time on the
+incident and audits it. Planned for 6.4b (dashed): the loop and endpoints that resume, and the stale-evidence
+note. Replays never pause: they hand over as before.
 
 ```mermaid
 flowchart TD
-    RUN["incident running<br/>(checkpoint after every step,<br/>every investigation turn)"] --> STOP{"why did it stop?"}
-    STOP -- "model down, rate limit,<br/>daily budget used up" --> AUTO["paused: retry later<br/>1, 5, 15, then every 30 min"]
-    STOP -- "tool server down<br/>(after 2 retries)" --> WAITT["paused: until the<br/>server answers"]
-    STOP -- "step limit or<br/>incident budget reached" --> ASK["paused: ask a person"]
-    STOP -- "proposal needs approval" --> APPR["paused: LangGraph interrupt"]
-    STOP -- "person pressed pause" --> MAN["paused: until resume"]
+    RUN["live incident running<br/>(checkpoint after every step,<br/>every investigation turn)"] --> STOP{"why did it stop?"}
+    STOP -- "model down or rate-limited" --> AUTO["paused (model): back-off<br/>1, 5, 15, then every 30 min"]
+    STOP -- "model's daily budget used up" --> DAILY["paused (model_budget):<br/>until 00:00 UTC"]
+    STOP -- "tool server unreachable<br/>(after 2 retries)" --> WAITT["paused (tool_server):<br/>back-off"]
+    STOP -- "step limit or<br/>incident budget reached" --> ASK["paused (step_limit, budget):<br/>a person decides"]
+    STOP -- "proposal needs approval" --> APPR["awaiting_approval:<br/>LangGraph interrupt"]
+    STOP -- "person pressed pause" --> MAN["paused (manual):<br/>until resume"]
     STOP -- "crash or shutdown" --> CRASH["queued or running<br/>in the incidents table"]
-    AUTO --> RES["resume from the last<br/>saved step"]
+    AUTO --> RES["resume: run the stopped<br/>step again"]
+    DAILY --> RES
     WAITT --> RES
-    ASK -- "continue with more" --> RES
+    ASK -- "continue: one more<br/>step and cost allowance" --> RES
     ASK -- "hand over" --> ESC["escalated"]
     APPR -- "approve, reject,<br/>request revision" --> RES
     MAN -- "resume" --> RES
@@ -161,7 +167,7 @@ flowchart TD
     NOTE --> RUN
 
     classDef planned fill:#eeeeee,stroke:#888,stroke-dasharray: 5 5,color:#000
-    class AUTO,WAITT,ASK,APPR,MAN,CRASH,RES,STALE,NOTE planned
+    class MAN,CRASH,STALE,NOTE,ESC planned
 ```
 
 Every pause and resume is written to the audit log; a paused incident never continues silently.

@@ -24,6 +24,8 @@ Outcome = Literal[
     "rejected",
     "revision_requested",
     "expired",
+    "paused",
+    "resumed",
 ]
 
 

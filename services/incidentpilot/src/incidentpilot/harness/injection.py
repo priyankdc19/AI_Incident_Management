@@ -53,6 +53,7 @@ def flag_events(node: str, evidence: list[Evidence]) -> list[TimelineEvent]:
             node=node,
             note=f"instruction-like text in {e.id} ({e.tool}), passed on unchanged: "
             + "; ".join(e.flags),
+            kind="note",
         )
         for e in evidence
         if e.flags

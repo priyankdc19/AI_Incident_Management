@@ -26,6 +26,7 @@ from incidentpilot.agents.tools import McpTools
 from incidentpilot.harness.approvals import Approval, MemoryApprovals
 from incidentpilot.harness.audit import MemoryAuditLog
 from incidentpilot.harness.gate import StepTools
+from incidentpilot.harness.pause import PausedError
 from incidentpilot.harness.policy import CallPolicy
 from incidentpilot.knowledge.settings import ROOT
 from incidentpilot.workflow.graph import Agents, build_graph
@@ -326,8 +327,11 @@ def test_the_step_limit_stops_safely_before_anything_runs() -> None:
     rig.enough_evidence = False
     settings = WorkflowSettings(_env_file=None, max_investigation_loops=10, harness_max_steps=15)
     graph = rig.graph(settings)
-    state = IncidentState.model_validate(graph.invoke(_start(), CONFIG))
-    assert state.outcome == "escalated"
-    assert state.escalation_reason == "step limit reached: 15 of 15"
+    # a live incident pauses for a person to decide (decision 51), with its progress saved
+    with pytest.raises(PausedError, match="step limit reached: 15 of 15") as stop:
+        graph.invoke(_start(), CONFIG)
+    assert stop.value.kind == "step_limit"
+    saved = IncidentState.model_validate(graph.get_state(CONFIG).values)
+    assert saved.outcome is None and saved.investigation_rounds == 5
     assert not graph.get_state(CONFIG).interrupts and rig.approvals.rows == {}
     assert rig.requests == [] and rig.requested() == []

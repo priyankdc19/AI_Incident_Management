@@ -3,8 +3,9 @@
 A step is one run of a workflow step (triage, an investigation round, knowledge, diagnose, propose,
 approval, execute, verify). The longest legitimate incident takes 14 (three investigation rounds),
 so the step limit of 15 only stops runaway loops; tool calls stay bounded per round and by the
-budget. A breach stops the run before the next step and hands the incident to a person; Phase 6.4
-turns this into a pause that a person can continue (decision 51).
+budget. A breach stops the run before the next step: a live incident pauses until a person allows
+more (each allowance adds another full step and token/cost budget) or hands it over; a replay hands
+it over (decision 51).
 """
 
 from dataclasses import dataclass
@@ -38,17 +39,20 @@ class Limits:
             settings.harness_max_steps, settings.harness_max_tokens, settings.harness_max_cost_usd
         )
 
-    def budget_breach(self, calls: list[LLMCall]) -> str | None:
+    def budget_breach(self, calls: list[LLMCall], allowances: int = 0) -> str | None:
+        times = 1 + allowances
         tokens = sum(c.prompt_tokens + c.completion_tokens for c in calls)
         cost = sum(c.cost_usd for c in calls)
-        if tokens >= self.max_tokens:
-            return f"token budget reached: {tokens} of {self.max_tokens}"
-        if cost >= self.max_cost_usd:
-            return f"cost budget reached: ${cost:.4f} of ${self.max_cost_usd:.2f}"
+        if tokens >= self.max_tokens * times:
+            return f"token budget reached: {tokens} of {self.max_tokens * times}"
+        if cost >= self.max_cost_usd * times:
+            return f"cost budget reached: ${cost:.4f} of ${self.max_cost_usd * times:.2f}"
         return None
 
+    def step_breach(self, state: IncidentState) -> str | None:
+        steps = sum(e.node in STEPS and e.kind == "step" for e in state.timeline)
+        allowed = self.max_steps * (1 + state.allowances)
+        return f"step limit reached: {steps} of {allowed}" if steps >= allowed else None
+
     def breach(self, state: IncidentState) -> str | None:
-        steps = sum(e.node in STEPS for e in state.timeline)
-        if steps >= self.max_steps:
-            return f"step limit reached: {steps} of {self.max_steps}"
-        return self.budget_breach(state.llm_calls)
+        return self.step_breach(state) or self.budget_breach(state.llm_calls, state.allowances)

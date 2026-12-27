@@ -15,8 +15,9 @@ from psycopg_pool import ConnectionPool
 from incidentpilot.agents.build import build_agents
 from incidentpilot.agents.tools import McpTools
 from incidentpilot.api import incidents
-from incidentpilot.harness.approvals import PostgresApprovals
-from incidentpilot.harness.audit import PostgresAuditLog
+from incidentpilot.harness.approvals import PostgresApprovals, utc_now
+from incidentpilot.harness.audit import AuditEntry, PostgresAuditLog
+from incidentpilot.harness.pause import PausedError
 from incidentpilot.knowledge.retrieve import Retriever
 from incidentpilot.knowledge.settings import KnowledgeSettings
 from incidentpilot.knowledge.store import QdrantStore
@@ -35,21 +36,22 @@ def config(incident_id: str) -> RunnableConfig:
 
 def run_live(
     incident_id: str,
-    graph_input: IncidentState | Command[Any],
+    graph_input: IncidentState | Command[Any] | None,
     settings: WorkflowSettings,
     connections: ConnectionPool[Connection[DictRow]],
     checkpointer: PostgresSaver,
 ) -> None:
-    """Start an incident (`graph_input` is its first state) or resume one waiting for approval
-    (`graph_input` is `Command(resume=<decision>)`), until it ends or waits again."""
+    """Start an incident (`graph_input` is its first state), resume one waiting for approval
+    (`Command(resume=<decision>)`) or continue a paused or interrupted one from its checkpoint
+    (`None`), until it ends, waits for approval or pauses."""
     with connections.connection() as conn:
         incidents.set_status(conn, incident_id, "running")
     llm_settings, knowledge = LLMSettings(), KnowledgeSettings()
     llm = LLMClient(llm_settings)
     store = QdrantStore(knowledge.qdrant_url, knowledge.qdrant_collection)
+    audit = PostgresAuditLog(connections, incident_id, "live", settings.audit_schema)
     try:
         tools = McpTools.live(settings.mcp_base_url)
-        audit = PostgresAuditLog(connections, incident_id, "live", settings.audit_schema)
         retriever = Retriever(store, llm)
         approvals = PostgresApprovals(connections)
         agents = build_agents(
@@ -62,9 +64,19 @@ def run_live(
             settings.long_term_memory_writes,
         )
         graph = build_graph(agents, settings, checkpointer, remember=memory)
+        if graph_input is None:
+            audit.record(AuditEntry(actor="harness", action="resume", outcome="resumed"))
         values: dict[str, Any] = graph.invoke(graph_input, config(incident_id))
         waiting = bool(graph.get_state(config(incident_id)).interrupts)
         final = IncidentState.model_validate(values)
+    except PausedError as stop:
+        # nothing of the stopped step was saved: continuing runs it again
+        with connections.connection() as conn:
+            at = incidents.pause(conn, incident_id, stop.kind, stop.reason, utc_now())
+        result = {"kind": stop.kind, "reason": stop.reason, "resume_at": at and at.isoformat()}
+        audit.record(AuditEntry(actor="harness", action="pause", outcome="paused", result=result))
+        logger.warning("incident %s paused (%s): %s", incident_id, stop.kind, stop.reason)
+        return
     except Exception as error:
         logger.exception("incident %s failed", incident_id)
         with connections.connection() as conn:

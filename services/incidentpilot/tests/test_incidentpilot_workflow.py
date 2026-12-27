@@ -6,6 +6,8 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+import httpx2
+import openai
 import pytest
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.memory import InMemorySaver
@@ -21,6 +23,7 @@ from incidentpilot.harness.approvals import (
     PostgresApprovals,
 )
 from incidentpilot.harness.audit import MemoryAuditLog
+from incidentpilot.harness.pause import PausedError
 from incidentpilot.harness.policy import ToolUnavailableError
 from incidentpilot.workflow.checkpoint import SERIALIZER, pool, postgres_checkpointer
 from incidentpilot.workflow.graph import Agents, build_graph
@@ -536,3 +539,88 @@ def test_resuming_reopens_the_same_approval_record() -> None:
     [approval] = _stored(fake)
     assert approval.created_at == datetime(2026, 12, 27, 9, 0, tzinfo=UTC)
     assert approval.expires_at == approval.created_at + timedelta(minutes=15)
+
+
+# Pausing (6.4): a live incident that cannot take its next step pauses with its progress saved;
+# continuing runs the stopped step again. Replays hand over as before.
+
+
+def _live() -> IncidentState:
+    return _start().model_copy(update={"source": "live"})
+
+
+def _with(fake: FakeAgents, **nodes: Any) -> Agents:
+    return Agents(**{**fake.agents().__dict__, **nodes})
+
+
+def test_a_tool_server_outage_pauses_a_live_incident_and_continues_at_that_step() -> None:
+    fake = FakeAgents(auto_approve=False)
+    down = [True]
+
+    def investigate(state: IncidentState) -> dict[str, Any]:
+        if down.pop() if down else False:
+            raise ToolUnavailableError("get_service_metrics", 3)
+        return fake.investigate(state)
+
+    graph = build_graph(
+        _with(fake, investigate=investigate), WorkflowSettings(_env_file=None), InMemorySaver()
+    )
+    with pytest.raises(PausedError, match="unavailable after 3 attempts") as stop:
+        graph.invoke(_live(), CONFIG)
+    assert stop.value.kind == "tool_server"
+    saved = IncidentState.model_validate(graph.get_state(CONFIG).values)
+    assert saved.triage is not None and saved.evidence == [] and saved.escalation_reason is None
+    assert graph.get_state(CONFIG).next == ("investigate",)
+    graph.invoke(None, CONFIG)
+    assert fake.calls["triage"] == 1 and fake.calls["investigate"] == 1
+    assert graph.get_state(CONFIG).interrupts  # on to the approval, as usual
+
+
+def test_a_model_outage_pauses_a_live_incident_but_a_replay_raises() -> None:
+    def diagnose(state: IncidentState) -> dict[str, Any]:
+        raise openai.APIConnectionError(request=httpx2.Request("POST", "https://openrouter.ai"))
+
+    settings = WorkflowSettings(_env_file=None)
+    graph = build_graph(_with(FakeAgents(), diagnose=diagnose), settings, InMemorySaver())
+    with pytest.raises(PausedError) as stop:
+        graph.invoke(_live(), CONFIG)
+    assert stop.value.kind == "model"
+    assert graph.get_state(CONFIG).next == ("diagnose",)
+    replay = build_graph(_with(FakeAgents(), diagnose=diagnose), settings)
+    with pytest.raises(openai.APIConnectionError):
+        replay.invoke(_start())
+
+
+def test_a_bug_in_a_live_step_is_not_a_pause() -> None:
+    def diagnose(state: IncidentState) -> dict[str, Any]:
+        raise ValueError("a bug")
+
+    graph = build_graph(_with(FakeAgents(), diagnose=diagnose), WorkflowSettings(_env_file=None))
+    with pytest.raises(ValueError, match="a bug"):
+        graph.invoke(_live())
+
+
+def test_a_spent_budget_pauses_until_a_person_allows_more() -> None:
+    fake = FakeAgents(auto_approve=False)
+    spent = LLMCall(agent="triage", prompt_version="v1", model="m", cost_usd=0.06)
+    graph = build_graph(fake.agents(), WorkflowSettings(_env_file=None), InMemorySaver())
+    with pytest.raises(PausedError, match=r"cost budget reached: \$0.0600 of \$0.05") as stop:
+        graph.invoke(_live().model_copy(update={"llm_calls": [spent]}), CONFIG)
+    assert stop.value.kind == "budget" and fake.calls["triage"] == 0
+    # a person allows one more budget: the incident continues where it stopped
+    graph.update_state(CONFIG, {"allowances": 1})
+    graph.invoke(None, CONFIG)
+    assert fake.calls["triage"] == 1 and graph.get_state(CONFIG).interrupts
+
+
+def test_the_step_limit_pauses_a_live_incident_and_an_allowance_extends_it() -> None:
+    fake = FakeAgents(diagnosis=_diagnosis(enough=False), auto_approve=False)
+    settings = WorkflowSettings(_env_file=None, max_investigation_loops=6, harness_max_steps=15)
+    graph = build_graph(fake.agents(), settings, InMemorySaver())
+    with pytest.raises(PausedError, match="step limit reached: 15 of 15") as stop:
+        graph.invoke(_live(), CONFIG)
+    assert stop.value.kind == "step_limit"
+    graph.update_state(CONFIG, {"allowances": 1})
+    graph.invoke(None, CONFIG)
+    # 7 rounds (the loop bound of 6) and the proposal take 24 steps, inside the new limit of 30
+    assert fake.calls["investigate"] == 7 and graph.get_state(CONFIG).interrupts
