@@ -58,6 +58,8 @@ def resume_at(kind: PauseKind, pauses_before: int, now: datetime) -> datetime | 
         return now + timedelta(minutes=minutes)
     if rule == "daily_reset":
         return datetime.combine(now.date() + timedelta(days=1), time(), tzinfo=UTC)
+    if rule == "on_start":
+        return now
     return None
 
 

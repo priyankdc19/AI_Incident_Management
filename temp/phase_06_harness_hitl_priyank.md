@@ -1,6 +1,6 @@
 # Phase 6 reading summary: harness and human approval (for Priyank)
 
-Current state (2026-12-25): **6.1 to 6.1e, 6.2 to 6.2d, 6.3, 6.3b and 6.4 done.** Updated after every task.
+Current state (2026-12-25): **6.1 to 6.1e, 6.2 to 6.2d, 6.3, 6.3b, 6.4 and 6.4b done.** Updated after every task.
 
 ## What Phase 6 is for
 Phase 5 made the agents work. Phase 6 makes them safe to run against a real system: they can only do what they
@@ -204,4 +204,22 @@ the state, and a resumed round goes on from its last finished turn.
 
 Evaluation runs never pause; they hand the incident over as before, so their scores do not depend on waiting.
 Resuming by itself, the pause and resume buttons and the note about stale evidence come in 6.4b.
+
+## 6.4b Continuing paused incidents
+**After a restart.** When the API starts, any incident that was queued or running when it stopped is paused as a
+`crash`. If it arrived in the last 24 hours it continues at once; if it is older, a person decides, because the
+alert is probably over and continuing would spend model budget.
+
+**By itself.** A background thread looks every 30 seconds for paused incidents whose resume time has come (the
+back-off from 6.4) and continues them, each exactly once.
+
+**By a person.**
+- `POST /incidents/{id}/pause`: the incident stops before its next step (a step already running finishes first).
+- `POST /incidents/{id}/resume`: continue a paused incident now.
+- `POST /incidents/{id}/continue`: for an incident stopped at its step limit or budget, `allow_more` gives it one
+  more of each, `hand_over` sends it to a person with your reason.
+Each of these is written to the audit log with your name.
+
+**Stale evidence.** If an incident was stopped for 10 minutes or more, the timeline says so and diagnosis is told
+that the earlier evidence may no longer describe the system, so it can ask for fresh checks.
 

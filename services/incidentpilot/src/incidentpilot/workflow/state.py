@@ -189,6 +189,8 @@ class IncidentState(BaseModel):
     llm_calls: Annotated[list[LLMCall], operator.add] = Field(default_factory=list)
     # how many times a person allowed another full step and token/cost budget after a pause
     allowances: int = 0
+    # minutes the incident was stopped (paused, or the API down) with evidence already collected
+    stopped_minutes: float = 0.0
 
 
 # Every class a checkpoint may contain; the checkpointer refuses to rebuild anything else.

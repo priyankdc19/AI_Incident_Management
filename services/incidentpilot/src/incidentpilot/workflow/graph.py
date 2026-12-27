@@ -73,15 +73,25 @@ def _timed(name: str, node: Node) -> Node:
     return run
 
 
-def _guarded(name: str, node: Node, limits: Limits) -> Node:
+PauseCheck = Callable[[IncidentState], str | None]
+
+
+def _guarded(name: str, node: Node, limits: Limits, requested: PauseCheck | None = None) -> Node:
     """The harness around an agent step: no step past the step limit or budget, a tool server that
     stays unreachable after its retries stops the step, and so does a model that is down,
     rate-limited or out of its daily budget. A live incident pauses (`PausedError`, decision 51)
     with nothing of the step saved, so it resumes by running the step again; a replay hands the
-    incident to a person with the reason. Nothing continues silently."""
+    incident to a person with the reason. Nothing continues silently. A pause a person asked for
+    (`requested`) is taken here too, before the step."""
 
     def run(state: IncidentState) -> dict[str, Any]:
+        if state.escalation_reason:
+            # a person handed the paused incident over: the route goes on to `escalate`
+            return {}
         live = state.source == "live"
+        asked = requested(state) if live and requested else None
+        if asked:
+            raise PausedError("manual", asked)
         reason = limits.breach(state)
         if reason is not None and live:
             raise PausedError("step_limit" if limits.step_breach(state) else "budget", reason)
@@ -233,15 +243,17 @@ def build_graph(
     settings: WorkflowSettings,
     checkpointer: BaseCheckpointSaver[Any] | None = None,
     remember: Node | None = None,
+    pause_requested: PauseCheck | None = None,
 ) -> CompiledStateGraph[IncidentState, None, IncidentState, IncidentState]:
     limits = Limits.from_settings(settings)
 
     def step(name: str, node: Node) -> Node:
-        return _timed(name, _guarded(name, node, limits))
+        return _timed(name, _guarded(name, node, limits, pause_requested))
 
     graph = StateGraph(IncidentState)
     graph.add_node("triage", step("triage", agents.triage))
-    graph.add_node("investigate", _guarded("investigate", _investigate(agents.investigate), limits))
+    investigate = _investigate(agents.investigate)
+    graph.add_node("investigate", _guarded("investigate", investigate, limits, pause_requested))
     graph.add_node("retrieve_knowledge", step("retrieve_knowledge", agents.retrieve_knowledge))
     graph.add_node("diagnose", step("diagnose", agents.diagnose))
     graph.add_node("propose_remediation", step("propose_remediation", agents.propose_remediation))

@@ -758,3 +758,12 @@ def test_a_paused_investigation_round_goes_on_from_its_last_finished_turn() -> N
     steps = [e.node for e in final.timeline if e.kind == "step"]
     assert steps.count("investigate") == 1  # the flag notes are notes, not steps
     assert len(final.llm_calls) == 4
+
+
+def test_diagnosis_is_told_when_its_evidence_predates_a_long_stop() -> None:
+    model = ScriptedModel(replies=[_json(_diagnosis("ev-1")), _json(_diagnosis("ev-1"))])
+    DiagnosisAgent(model, 2)(_state(evidence=EVIDENCE, investigation_rounds=1, stopped_minutes=45))
+    DiagnosisAgent(model, 2)(_state(evidence=EVIDENCE, investigation_rounds=1, stopped_minutes=3))
+    stale, fresh = model.seen[0][-1].text, model.seen[1][-1].text
+    assert "this incident was stopped for 45 minutes" in stale
+    assert "stopped for" not in fresh

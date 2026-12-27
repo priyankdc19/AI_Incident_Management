@@ -3,9 +3,11 @@ knowledge store) is built per incident and closed afterwards.
 """
 
 import logging
+from datetime import datetime
 from typing import Any
 
 from langchain_core.runnables import RunnableConfig
+from langgraph.checkpoint.base import CheckpointTuple
 from langgraph.checkpoint.postgres import PostgresSaver
 from langgraph.types import Command
 from psycopg import Connection
@@ -13,6 +15,7 @@ from psycopg.rows import DictRow
 from psycopg_pool import ConnectionPool
 
 from incidentpilot.agents.build import build_agents
+from incidentpilot.agents.diagnosis import STALE_MINUTES
 from incidentpilot.agents.tools import McpTools
 from incidentpilot.api import incidents
 from incidentpilot.harness.approvals import PostgresApprovals, utc_now
@@ -25,7 +28,7 @@ from incidentpilot.llm import LLMClient, LLMSettings, chat_model
 from incidentpilot.memory import LongTermMemory
 from incidentpilot.workflow.graph import build_graph
 from incidentpilot.workflow.settings import WorkflowSettings
-from incidentpilot.workflow.state import IncidentState
+from incidentpilot.workflow.state import Alert, IncidentState, TimelineEvent
 
 logger = logging.getLogger(__name__)
 
@@ -34,22 +37,55 @@ def config(incident_id: str) -> RunnableConfig:
     return {"configurable": {"thread_id": incident_id}}
 
 
+def continuing(
+    incident_id: str,
+    saved: CheckpointTuple | None,
+    alert: Alert | None,
+    change: dict[str, Any],
+    now: datetime,
+) -> tuple[IncidentState | None, dict[str, Any]]:
+    """How to continue an incident with no new input: from its stored alert if it never reached
+    a checkpoint, else from the checkpoint with `change` applied first (a person's allowance or
+    hand-over) and, after a long stop, the time stopped and a timeline note (decision 51)."""
+    if saved is None:
+        if alert is None:
+            raise ValueError(f"incident {incident_id} has no checkpoint and no stored alert")
+        return IncidentState(incident_id=incident_id, source="live", alert=alert), {}
+    minutes = (now - datetime.fromisoformat(saved.checkpoint["ts"])).total_seconds() / 60
+    change = dict(change)
+    if minutes >= STALE_MINUTES:
+        state = IncidentState.model_validate(saved.checkpoint["channel_values"])
+        change["stopped_minutes"] = state.stopped_minutes + minutes
+        note = (
+            f"continued after {minutes:.0f} minutes stopped; evidence from before may be out of "
+            "date, and verification re-checks the live system"
+        )
+        change["timeline"] = [TimelineEvent(node="resume", note=note, kind="note")]
+    return None, change
+
+
 def run_live(
     incident_id: str,
     graph_input: IncidentState | Command[Any] | None,
     settings: WorkflowSettings,
     connections: ConnectionPool[Connection[DictRow]],
     checkpointer: PostgresSaver,
+    change: dict[str, Any] | None = None,
 ) -> None:
     """Start an incident (`graph_input` is its first state), resume one waiting for approval
-    (`Command(resume=<decision>)`) or continue a paused or interrupted one from its checkpoint
-    (`None`), until it ends, waits for approval or pauses."""
+    (`Command(resume=<decision>)`) or continue a paused or interrupted one (`None`, with an
+    optional `change` to the state first), until it ends, waits for approval or pauses."""
     with connections.connection() as conn:
         incidents.set_status(conn, incident_id, "running")
     llm_settings, knowledge = LLMSettings(), KnowledgeSettings()
     llm = LLMClient(llm_settings)
     store = QdrantStore(knowledge.qdrant_url, knowledge.qdrant_collection)
     audit = PostgresAuditLog(connections, incident_id, "live", settings.audit_schema)
+
+    def requested(state: IncidentState) -> str | None:
+        with connections.connection() as conn:
+            return incidents.requested_pause(conn, state.incident_id)
+
     try:
         tools = McpTools.live(settings.mcp_base_url)
         retriever = Retriever(store, llm)
@@ -63,9 +99,18 @@ def run_live(
             lambda text: llm.embed(text).vector,
             settings.long_term_memory_writes,
         )
-        graph = build_graph(agents, settings, checkpointer, remember=memory)
+        graph = build_graph(
+            agents, settings, checkpointer, remember=memory, pause_requested=requested
+        )
         if graph_input is None:
-            audit.record(AuditEntry(actor="harness", action="resume", outcome="resumed"))
+            with connections.connection() as conn:
+                alert = incidents.alert_of(conn, incident_id)
+            saved = checkpointer.get_tuple(config(incident_id))
+            graph_input, update = continuing(incident_id, saved, alert, change or {}, utc_now())
+            if update:
+                graph.update_state(config(incident_id), update)
+            result = {"stopped_minutes": round(update.get("stopped_minutes", 0.0), 1)}
+            audit.record(AuditEntry("harness", "resume", "resumed", result=result))
         values: dict[str, Any] = graph.invoke(graph_input, config(incident_id))
         waiting = bool(graph.get_state(config(incident_id)).interrupts)
         final = IncidentState.model_validate(values)

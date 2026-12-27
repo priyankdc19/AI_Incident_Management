@@ -626,4 +626,19 @@ Each entry: date · decision · why · alternatives considered.
     steps by the step limit; timeline entries now have a kind, and only `step` entries count. Alternatives: an
     `interrupt()` for every pause (it resumes only with a value and mixes pauses with approvals), catching errors
     inside each agent (each would need its own resume logic).
+62. **2026-12-27 · Continuing paused incidents (decision 51, second part).** On start the API turns every incident
+    the last stop left queued or running into a `crash` pause: due at once if it arrived in the last 24 hours,
+    otherwise waiting for a person, because an old alert is probably over and more model spend needs a decision. A
+    background thread then continues, every 30 seconds, each paused incident whose resume time has come; taking it
+    is one `UPDATE ... RETURNING` from `paused` to `queued`, so an incident is continued once. Endpoints:
+    `POST /incidents/{id}/pause` sets a request that the harness takes before the next step (a running step is not
+    cut off), `/resume` continues a paused incident now (not one at its step limit or budget), and `/continue` is a
+    person's decision on those: `allow_more` adds an allowance, `hand_over` sets the escalation reason, and the
+    harness then lets the pending step do nothing so the route goes to `escalate`. Each is audited with the person
+    named. Continuing applies the change with `update_state` and runs the graph with no input; an incident that
+    never reached a checkpoint starts from its alert, now stored on the incident row. After a stop of 10 minutes
+    or more (measured from the last checkpoint) the timeline gets a note and diagnosis is told the evidence may be
+    out of date; verification always re-checks the live system and approvals expire, so nothing acts on stale
+    reasoning. Alternatives: resume every unfinished incident on start whatever its age (an old one would spend
+    model budget on an alert that is over), a scheduler library (one thread and one query are enough here).
 

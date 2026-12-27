@@ -122,7 +122,7 @@
 - [x] 6.3 All negative tests pass (no/expired/rejected/mismatched/replayed approval, timeout, step limit)
 - [x] 6.3b Restart allowlist, no Docker access and non-blocking-session refusal tested
 - [x] 6.4 Paused status with reason and resume rule; every investigation turn its own checkpointed step
-- [ ] 6.4b API resumes queued, running and due paused incidents; pause, resume and continue endpoints; stale-evidence note
+- [x] 6.4b API resumes queued, running and due paused incidents; pause, resume and continue endpoints; stale-evidence note
 - [ ] 6.4c Tests for each kind of stop (model, tool server, budget, step limit, manual, API killed)
 - [ ] Live end-to-end runs: one per group resolved; escalate and no-action cases end correctly; one incident paused and resumed
 - [ ] `.\tasks.ps1 check` passes; STATUS.md updated; one-line log entry added

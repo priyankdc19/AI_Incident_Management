@@ -24,6 +24,10 @@ class WorkflowSettings(BaseSettings):
     harness_tool_retries: int = Field(default=2, ge=0)
     harness_result_max_chars: int = Field(default=16_000, ge=1_000)
     approval_ttl_minutes: float = Field(default=15, gt=0)
+    # pauses (decision 51): how often the API looks for due ones, and how old an incident left
+    # unfinished by a stop may be to continue by itself
+    resume_poll_s: float = Field(default=30.0, gt=0)
+    resume_max_age_hours: float = Field(default=24.0, gt=0)
     # signs approval tokens; the remediation server verifies them with the same key
     approval_signing_key: SecretStr = SecretStr("")
     # a restart can take longer than a read (the server allows 35 s)

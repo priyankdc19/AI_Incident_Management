@@ -624,3 +624,36 @@ def test_the_step_limit_pauses_a_live_incident_and_an_allowance_extends_it() -> 
     graph.invoke(None, CONFIG)
     # 7 rounds (the loop bound of 6) and the proposal take 24 steps, inside the new limit of 30
     assert fake.calls["investigate"] == 7 and graph.get_state(CONFIG).interrupts
+
+
+def test_a_pause_a_person_asked_for_is_taken_before_the_next_step() -> None:
+    fake = FakeAgents(auto_approve=False)
+    asked: list[str | None] = [None, None, "alice paused the incident"]
+
+    def requested(state: IncidentState) -> str | None:
+        return asked.pop(0) if asked else None
+
+    graph = build_graph(
+        fake.agents(), WorkflowSettings(_env_file=None), InMemorySaver(), pause_requested=requested
+    )
+    with pytest.raises(PausedError, match="alice paused the incident") as stop:
+        graph.invoke(_live(), CONFIG)
+    assert stop.value.kind == "manual"
+    assert fake.calls["investigate"] == 1 and fake.calls["retrieve_knowledge"] == 0
+    graph.invoke(None, CONFIG)
+    assert fake.calls["triage"] == 1 and graph.get_state(CONFIG).interrupts
+
+
+def test_a_paused_incident_handed_over_goes_to_escalate_without_running_the_step() -> None:
+    fake = FakeAgents(diagnosis=_diagnosis(enough=False), auto_approve=False)
+    settings = WorkflowSettings(_env_file=None, max_investigation_loops=6, harness_max_steps=15)
+    graph = build_graph(fake.agents(), settings, InMemorySaver())
+    with pytest.raises(PausedError):
+        graph.invoke(_live(), CONFIG)
+    calls = dict(fake.calls)
+    graph.update_state(CONFIG, {"escalation_reason": "bob handed the incident over"})
+    state = IncidentState.model_validate(graph.invoke(None, CONFIG))
+    assert dict(fake.calls) == {**calls, "report": 1}
+    assert state.outcome == "escalated"
+    assert state.escalation_reason == "bob handed the incident over"
+    assert state.proposal is not None and state.proposal.action == "escalate_to_human"

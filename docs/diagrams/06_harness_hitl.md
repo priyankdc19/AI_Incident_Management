@@ -134,14 +134,15 @@ flowchart LR
     R -.->|"refused: any other service,<br/>a path in the name"| X["nothing sent"]
 ```
 
-## 6. Pause and resume (6.4 built; 6.4b planned)
+## 6. Pause and resume (6.4, 6.4b)
 
 An incident that stops for any reason pauses with its progress saved, and later continues from its last saved
 step. Automatic rules handle temporary problems; a person decides when a limit is reached (decision 51). Built in
 6.4 (solid): the harness raises the pause before the stopped step, so the checkpoint ends at the last finished
 step (every investigation turn is one); the runner records the kind, the reason and the resume time on the
-incident and audits it. Planned for 6.4b (dashed): the loop and endpoints that resume, and the stale-evidence
-note. Replays never pause: they hand over as before.
+incident and audits it. 6.4b: the API pauses incidents a stop left unfinished (recent ones continue at once,
+older than 24 h wait for a person), a thread continues due pauses every 30 s, the pause, resume and continue
+endpoints, and the stale-evidence note. Replays never pause: they hand over as before.
 
 ```mermaid
 flowchart TD
@@ -152,7 +153,7 @@ flowchart TD
     STOP -- "step limit or<br/>incident budget reached" --> ASK["paused (step_limit, budget):<br/>a person decides"]
     STOP -- "proposal needs approval" --> APPR["awaiting_approval:<br/>LangGraph interrupt"]
     STOP -- "person pressed pause" --> MAN["paused (manual):<br/>until resume"]
-    STOP -- "crash or shutdown" --> CRASH["queued or running<br/>in the incidents table"]
+    STOP -- "crash or shutdown" --> CRASH["paused (crash)<br/>when the API starts"]
     AUTO --> RES["resume: run the stopped<br/>step again"]
     DAILY --> RES
     WAITT --> RES
@@ -160,14 +161,11 @@ flowchart TD
     ASK -- "hand over" --> ESC["escalated"]
     APPR -- "approve, reject,<br/>request revision" --> RES
     MAN -- "resume" --> RES
-    CRASH -- "API starts again" --> RES
+    CRASH -- "API starts again:<br/>recent continue,<br/>older than 24 h wait" --> RES
     RES --> STALE{"stopped a long time?"}
-    STALE -- yes --> NOTE["timeline note with the gap;<br/>diagnosis told the evidence age"]
+    STALE -- "10 min or more" --> NOTE["timeline note with the gap;<br/>diagnosis told the evidence age"]
     STALE -- no --> RUN
     NOTE --> RUN
-
-    classDef planned fill:#eeeeee,stroke:#888,stroke-dasharray: 5 5,color:#000
-    class MAN,CRASH,STALE,NOTE,ESC planned
 ```
 
 Every pause and resume is written to the audit log; a paused incident never continues silently.

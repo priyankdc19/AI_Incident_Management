@@ -7,17 +7,21 @@ from typing import Any, cast
 
 import pytest
 from fastapi.testclient import TestClient
+from langgraph.checkpoint.base import Checkpoint, CheckpointTuple
 from langgraph.checkpoint.postgres import PostgresSaver
+from langgraph.types import Command
 from psycopg import Connection
 from psycopg.rows import DictRow
 from psycopg_pool import ConnectionPool
 
 from incidentpilot import memory
-from incidentpilot.api import incidents
+from incidentpilot.api import incidents, recovery, runner
 from incidentpilot.api.app import create_app
 from incidentpilot.api.runner import config
 from incidentpilot.harness import approvals as approval_records
 from incidentpilot.harness.approvals import PostgresApprovals, new_approval, utc_now
+from incidentpilot.harness.audit import MemoryAuditLog
+from incidentpilot.harness.pause import PausedError, PauseKind
 from incidentpilot.knowledge.store import QdrantStore, StoredPoint
 from incidentpilot.memory import LongTermMemory, skip_reason
 from incidentpilot.workflow.checkpoint import pool, saver
@@ -29,6 +33,7 @@ from incidentpilot.workflow.state import (
     Diagnosis,
     Fact,
     IncidentState,
+    LLMCall,
     RemediationProposal,
     RuledOut,
     Triage,
@@ -80,24 +85,38 @@ def started() -> Started:
     return Started()
 
 
-class Resumed:
-    def __init__(self) -> None:
-        self.decisions: list[tuple[str, ApprovalDecision]] = []
+class Proceeded:
+    """Records each incident handed back to the runner: the resume value and any state change."""
 
-    def __call__(self, incident_id: str, decision: ApprovalDecision) -> None:
-        self.decisions.append((incident_id, decision))
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, Command[Any] | None, dict[str, Any] | None]] = []
+
+    def __call__(
+        self, incident_id: str, graph_input: Command[Any] | None, change: dict[str, Any] | None
+    ) -> None:
+        self.calls.append((incident_id, graph_input, change))
 
 
 @pytest.fixture
-def resumed() -> Resumed:
-    return Resumed()
+def proceeded() -> Proceeded:
+    return Proceeded()
+
+
+@pytest.fixture
+def audit() -> MemoryAuditLog:
+    return MemoryAuditLog()
 
 
 @pytest.fixture
 def client(
-    connections: Pool, checkpointer: PostgresSaver, started: Started, resumed: Resumed
+    connections: Pool,
+    checkpointer: PostgresSaver,
+    started: Started,
+    proceeded: Proceeded,
+    audit: MemoryAuditLog,
 ) -> TestClient:
-    return TestClient(create_app(connections, checkpointer, started, resumed))
+    app = create_app(connections, checkpointer, started, proceeded, lambda incident_id: audit)
+    return TestClient(app)
 
 
 def test_a_firing_alert_opens_a_live_incident(client: TestClient, started: Started) -> None:
@@ -288,22 +307,24 @@ def test_an_expired_approval_is_not_listed(client: TestClient, connections: Pool
 
 
 def test_a_decision_resumes_the_incident_once(
-    client: TestClient, connections: Pool, resumed: Resumed
+    client: TestClient, connections: Pool, proceeded: Proceeded
 ) -> None:
     approval_id = _waiting_for_approval(client, connections)
     body = {"decision": "approve", "by": "alice", "comment": "go"}
     assert client.post(f"/approvals/{approval_id}", json=body).status_code == 202
-    [(incident_id, decision)] = resumed.decisions
-    assert decision == ApprovalDecision(approval_id=approval_id, **body)
+    [(incident_id, answer, change)] = proceeded.calls
+    assert answer is not None and change is None
+    assert isinstance(answer.resume, dict)
+    assert ApprovalDecision(**answer.resume) == ApprovalDecision(approval_id=approval_id, **body)
     with connections.connection() as conn:
         row = incidents.get(conn, incident_id)
     assert row is not None and row.status == "queued"
     again = client.post(f"/approvals/{approval_id}", json=body)
-    assert again.status_code == 409 and len(resumed.decisions) == 1
+    assert again.status_code == 409 and len(proceeded.calls) == 1
 
 
 def test_a_decided_or_unknown_approval_cannot_be_decided(
-    client: TestClient, connections: Pool, resumed: Resumed
+    client: TestClient, connections: Pool, proceeded: Proceeded
 ) -> None:
     approval_id = _waiting_for_approval(client, connections)
     store = PostgresApprovals(connections)
@@ -316,7 +337,7 @@ def test_a_decided_or_unknown_approval_cannot_be_decided(
     assert client.post("/approvals/apr-unknown", json=body).status_code == 404
     bad = client.post(f"/approvals/{approval_id}", json={"decision": "approve_all", "by": "a"})
     assert bad.status_code == 422
-    assert resumed.decisions == []
+    assert proceeded.calls == []
 
 
 # Pauses (6.4): recorded on the incident with a kind, a reason and when it may resume.
@@ -363,3 +384,156 @@ def test_setup_adds_the_pause_columns_to_an_existing_table(connections: Pool) ->
             ).fetchall()
         }
     assert {"pause_kind", "pause_reason", "resume_at", "pauses"} <= names
+
+
+# Pause, resume and continue (6.4b): the API changes the incident row and hands the incident back
+# to the runner; the runner applies a person's change and continues from the checkpoint.
+
+
+def _paused(
+    client: TestClient,
+    connections: Pool,
+    checkpointer: PostgresSaver,
+    started: Started,
+    kind: PauseKind,
+) -> str:
+    """An incident with a checkpoint, paused as `kind`."""
+    alert = {**FIRING, "fingerprint": f"fp-{len(started.states)}"}
+    incident_id: str = client.post("/alerts", json=_webhook(alert)).json()["created"][0]
+    spent = LLMCall(agent="triage", prompt_version="v1", model="m", cost_usd=0.06)
+    noop = Agents(*(lambda state: {} for _ in range(9)))
+    graph = build_graph(noop, WorkflowSettings(_env_file=None), checkpointer)
+    start = started.states[-1].model_copy(update={"llm_calls": [spent]})
+    with pytest.raises(PausedError):
+        graph.invoke(start, config(incident_id))
+    with connections.connection() as conn:
+        incidents.pause(conn, incident_id, kind, f"test {kind}", utc_now())
+    return incident_id
+
+
+def test_a_running_incident_can_be_asked_to_pause(
+    client: TestClient, connections: Pool, audit: MemoryAuditLog
+) -> None:
+    incident_id = client.post("/alerts", json=_webhook(FIRING)).json()["created"][0]
+    body = {"by": "alice", "reason": "checking the database by hand"}
+    assert client.post(f"/incidents/{incident_id}/pause", json=body).status_code == 202
+    with connections.connection() as conn:
+        asked = incidents.requested_pause(conn, incident_id)
+    assert asked == "alice paused the incident: checking the database by hand"
+    [entry] = audit.entries
+    assert (entry.actor, entry.action, entry.outcome) == ("person:alice", "pause", "requested")
+    with connections.connection() as conn:
+        incidents.set_status(conn, incident_id, "done", outcome="resolved")
+    assert client.post(f"/incidents/{incident_id}/pause", json=body).status_code == 409
+    assert client.post("/incidents/inc-unknown/pause", json=body).status_code == 404
+
+
+def test_a_paused_incident_resumes_once(
+    client: TestClient,
+    connections: Pool,
+    checkpointer: PostgresSaver,
+    started: Started,
+    proceeded: Proceeded,
+    audit: MemoryAuditLog,
+) -> None:
+    incident_id = _paused(client, connections, checkpointer, started, "manual")
+    response = client.post(f"/incidents/{incident_id}/resume", json={"by": "alice"})
+    assert response.status_code == 202 and response.json()["status"] == "queued"
+    assert proceeded.calls == [(incident_id, None, None)]
+    assert [(e.actor, e.outcome) for e in audit.entries] == [("person:alice", "resumed")]
+    again = client.post(f"/incidents/{incident_id}/resume", json={"by": "alice"})
+    assert again.status_code == 409 and len(proceeded.calls) == 1
+
+
+def test_a_budget_pause_needs_a_decision_not_a_resume(
+    client: TestClient,
+    connections: Pool,
+    checkpointer: PostgresSaver,
+    started: Started,
+    proceeded: Proceeded,
+) -> None:
+    incident_id = _paused(client, connections, checkpointer, started, "budget")
+    refused = client.post(f"/incidents/{incident_id}/resume", json={"by": "alice"})
+    assert refused.status_code == 409
+    assert refused.json()["detail"] == "the incident is paused (budget): use continue"
+    assert proceeded.calls == []
+
+
+def test_continue_allows_more_or_hands_over(
+    client: TestClient,
+    connections: Pool,
+    checkpointer: PostgresSaver,
+    started: Started,
+    proceeded: Proceeded,
+    audit: MemoryAuditLog,
+) -> None:
+    more = _paused(client, connections, checkpointer, started, "budget")
+    body = {"decision": "allow_more", "by": "alice", "comment": "worth it"}
+    assert client.post(f"/incidents/{more}/continue", json=body).status_code == 202
+    over = _paused(client, connections, checkpointer, started, "step_limit")
+    body = {"decision": "hand_over", "by": "bob", "comment": "looks like a provider issue"}
+    assert client.post(f"/incidents/{over}/continue", json=body).status_code == 202
+    assert proceeded.calls == [
+        (more, None, {"allowances": 1}),
+        (
+            over,
+            None,
+            {"escalation_reason": "bob handed the incident over: looks like a provider issue"},
+        ),
+    ]
+    assert [e.outcome for e in audit.entries] == ["allowed_more", "handed_over"]
+    manual = _paused(client, connections, checkpointer, started, "manual")
+    assert client.post(f"/incidents/{manual}/continue", json=body).status_code == 409
+
+
+def test_after_a_restart_unfinished_incidents_pause_and_recent_ones_continue(
+    client: TestClient, connections: Pool, audit: MemoryAuditLog
+) -> None:
+    recent = client.post("/alerts", json=_webhook(FIRING)).json()["created"][0]
+    older = {**FIRING, "fingerprint": "old1"}
+    old = client.post("/alerts", json=_webhook(older)).json()["created"][0]
+    now = utc_now()
+    with connections.connection() as conn:
+        incidents.set_status(conn, recent, "running")
+        conn.execute(
+            "UPDATE incidents SET received_at = %s WHERE incident_id = %s",
+            (now - timedelta(hours=30), old),
+        )
+    paused = recovery.recover(connections, lambda incident_id: audit, now, timedelta(hours=24))
+    assert sorted(paused) == sorted([recent, old])
+    with connections.connection() as conn:
+        due, waiting = incidents.get(conn, recent), incidents.get(conn, old)
+    assert due is not None and due.resume_at == now
+    assert waiting is not None and waiting.resume_at is None
+    assert "a person decides" in (waiting.pause_reason or "")
+    assert [e.outcome for e in audit.entries] == ["paused", "paused"]
+
+    went: list[str] = []
+    assert recovery.resume_due(connections, went.append, now) == [recent]
+    assert went == [recent]
+    with connections.connection() as conn:
+        assert incidents.get(conn, recent).status == "queued"  # type: ignore[union-attr]
+        assert incidents.get(conn, old).status == "paused"  # type: ignore[union-attr]
+
+
+def test_continuing_starts_from_the_alert_or_notes_a_long_stop() -> None:
+    alert = Alert.from_alertmanager(FIRING)
+    start, change = runner.continuing("inc-1", None, alert, {}, utc_now())
+    assert start is not None and start.alert == alert and start.source == "live"
+    with pytest.raises(ValueError, match="no checkpoint and no stored alert"):
+        runner.continuing("inc-1", None, None, {}, utc_now())
+
+    now = datetime(2026, 12, 27, 12, 0, tzinfo=UTC)
+    state = IncidentState(incident_id="inc-1", source="live", alert=alert, stopped_minutes=5)
+
+    def saved(minutes_ago: float) -> CheckpointTuple:
+        at = (now - timedelta(minutes=minutes_ago)).isoformat()
+        values = state.model_dump()
+        return CheckpointTuple({}, cast(Checkpoint, {"ts": at, "channel_values": values}), {})
+
+    start, change = runner.continuing("inc-1", saved(2), alert, {"allowances": 1}, now)
+    assert start is None and change == {"allowances": 1}
+    start, change = runner.continuing("inc-1", saved(45), alert, {}, now)
+    assert start is None and change["stopped_minutes"] == pytest.approx(50)
+    [note] = change["timeline"]
+    assert note.kind == "note" and note.note.startswith("continued after 45 minutes stopped")

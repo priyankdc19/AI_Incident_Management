@@ -26,6 +26,8 @@ Outcome = Literal[
     "expired",
     "paused",
     "resumed",
+    "allowed_more",
+    "handed_over",
 ]
 
 

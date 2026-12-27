@@ -59,4 +59,6 @@ frontend 5173 · Postgres 5432 · Qdrant 6333 · Prometheus 9090 · Alertmanager
 webhook already points (`host.docker.internal:8000`). `POST /alerts`, `GET /incidents`, `GET /incidents/{id}`. Incidents
 run one at a time in a background thread, in live mode against the MCP servers on port 8010. Approvals (Phase 6):
 `GET /approvals/pending` lists what waits for a person, `POST /approvals/{id}` (`approve`, `reject`,
-`request_revision`, `by`, `comment`) resumes the waiting incident; there is no login in the demo.
+`request_revision`, `by`, `comment`) resumes the waiting incident; there is no login in the demo. Pauses (decision 62):
+`POST /incidents/{id}/pause`, `/resume` and `/continue` (`allow_more` or `hand_over`); on start the API pauses
+incidents the last stop left unfinished, and a thread continues every due pause every 30 s.

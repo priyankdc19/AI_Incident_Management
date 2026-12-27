@@ -13,6 +13,7 @@ from incidentpilot.agents.prompting import fence, system_prompt
 from incidentpilot.agents.structured import ask
 from incidentpilot.workflow.state import Diagnosis, IncidentState
 
+STALE_MINUTES = 10.0
 VERSION = "v1"
 
 
@@ -43,14 +44,16 @@ class DiagnosisAgent:
 
     def __call__(self, state: IncidentState) -> dict[str, Any]:
         rounds_left = max(0, self.max_loops - (state.investigation_rounds - 1))
-        user = "\n\n".join(
-            [
-                alert_block(state),
-                evidence_block(state.evidence),
-                knowledge_block(state),
-                f"Investigation rounds left: {rounds_left}.",
-            ]
-        )
+        parts = [alert_block(state), evidence_block(state.evidence), knowledge_block(state)]
+        if state.stopped_minutes >= STALE_MINUTES:
+            # only after a long pause in a live incident; replays never pause
+            parts.append(
+                f"Note: this incident was stopped for {state.stopped_minutes:.0f} minutes after "
+                "some of this evidence was collected, so it may no longer describe the system. "
+                "Ask for fresh checks if your conclusion depends on it."
+            )
+        parts.append(f"Investigation rounds left: {rounds_left}.")
+        user = "\n\n".join(parts)
 
         def check(diagnosis: Diagnosis) -> list[str]:
             return unknown_ids(diagnosis, state)
