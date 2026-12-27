@@ -3,6 +3,7 @@
 from pathlib import Path
 from typing import Literal
 
+import psycopg
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -28,3 +29,23 @@ class Settings(BaseSettings):
     demo_db_name: str = "demo_app"
     incidentpilot_db_user: str = "incidentpilot_app"
     incidentpilot_db_password: SecretStr = SecretStr("")
+    incidentpilot_db_name: str = "incidentpilot"
+    workflow_schema: str = "workflow"
+
+    # Execution (Phase 6): the approval token key and the narrow restart endpoint (decision 18)
+    approval_signing_key: SecretStr = SecretStr("")
+    execute_timeout_s: float = 30.0
+    fault_controller_url: str = "http://127.0.0.1:8002"
+    sandbox_ops_api_key: SecretStr = SecretStr("")
+
+    def ledger_conninfo(self) -> str:
+        """IncidentPilot's own database and schema, where the executions ledger lives."""
+        return psycopg.conninfo.make_conninfo(
+            host=self.postgres_host,
+            port=self.postgres_port,
+            dbname=self.incidentpilot_db_name,
+            user=self.incidentpilot_db_user,
+            password=self.incidentpilot_db_password.get_secret_value(),
+            options=f"-c search_path={self.workflow_schema}",
+            connect_timeout=int(self.source_timeout_s),
+        )

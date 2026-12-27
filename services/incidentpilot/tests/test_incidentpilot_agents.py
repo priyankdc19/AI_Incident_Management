@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any, cast
 
 import pytest
+from incident_catalog.approval_token import verify
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, SystemMessage, ToolMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
@@ -492,11 +493,20 @@ def _records(state: IncidentState, status: str = "approved") -> MemoryApprovals:
     return approvals
 
 
+KEY = "test-signing-key"
+
+
 def _execution(
-    tools: Any, state: IncidentState, audit: MemoryAuditLog | None = None, at: datetime = NOW
+    tools: Any,
+    state: IncidentState,
+    audit: MemoryAuditLog | None = None,
+    at: datetime = NOW,
+    approvals: MemoryApprovals | None = None,
 ) -> ExecutionAgent:
-    approvals = _records(state)
-    return ExecutionAgent(cast(McpTools, tools), audit or MemoryAuditLog(), approvals, lambda: at)
+    records = approvals or _records(state)
+    return ExecutionAgent(
+        cast(McpTools, tools), audit or MemoryAuditLog(), records, lambda: at, KEY
+    )
 
 
 class RefusingTools(FakeTools):
@@ -508,6 +518,76 @@ class RefusingTools(FakeTools):
     def call(self, tool: str, args: dict[str, Any], timeout_s: float | None = None) -> ToolResult:
         self.called.append(tool)
         return ToolResult(False, {"error": "an approval token is required; nothing was executed"})
+
+
+class ServerTools(RefusingTools):
+    """Answers like the remediation server, after checking the token the way it does."""
+
+    def __init__(self, status: int = 200, replayed: bool = False) -> None:
+        super().__init__("live")
+        self.status, self.replayed = status, replayed
+        self.sent: list[dict[str, Any]] = []
+
+    def call(self, tool: str, args: dict[str, Any], timeout_s: float | None = None) -> ToolResult:
+        self.called.append(tool)
+        self.sent.append(args)
+        grant = verify(args["approval_token"], KEY, NOW)
+        assert grant.allows(args["action"], args["params"])
+        return ToolResult(
+            True,
+            {
+                "approval_id": grant.approval_id,
+                "succeeded": 200 <= self.status < 300,
+                "status_code": self.status,
+                "response": {"applied": self.status == 200},
+                "replayed": self.replayed,
+            },
+        )
+
+
+def test_execution_sends_a_signed_token_and_consumes_the_approval() -> None:
+    state, tools, audit = _approved(), ServerTools(), MemoryAuditLog()
+    approvals = _records(state)
+    update = _execution(tools, state, audit, approvals=approvals)(state)
+    assert "escalation_reason" not in update
+    assert (
+        update["timeline"][0].note == "executed recreate_index {'name': 'ix_transactions_company'}"
+    )
+    [sent] = tools.sent
+    grant = verify(sent["approval_token"], KEY, NOW)
+    assert (grant.approval_id, grant.incident_id, grant.proposal_version) == (
+        "apr-inc-1-v1",
+        "inc-1",
+        1,
+    )
+    record = approvals.get("apr-inc-1-v1")
+    assert record is not None and record.status == "consumed"
+    assert all(e.args.get("approval_token") == "<redacted>" for e in audit.entries)
+    assert sent["approval_token"] not in str([e.args for e in audit.entries])
+
+
+def test_a_consumed_approval_is_not_sent_again() -> None:
+    state, tools = _approved(), ServerTools()
+    approvals = _records(state)
+    _execution(tools, state, approvals=approvals)(state)
+    update = _execution(tools, state, approvals=approvals)(state)
+    assert len(tools.sent) == 1
+    assert "is consumed" in update["escalation_reason"]
+
+
+def test_a_replayed_answer_is_named_in_the_timeline() -> None:
+    state = _approved()
+    update = _execution(ServerTools(replayed=True), state)(state)
+    assert "nothing was run again" in update["timeline"][0].note
+
+
+def test_a_change_the_target_refused_hands_over_and_uses_the_approval() -> None:
+    state, tools = _approved(), ServerTools(status=409)
+    approvals = _records(state)
+    update = _execution(tools, state, approvals=approvals)(state)
+    assert update["escalation_reason"].startswith("execution failed: the target answered 409")
+    record = approvals.get("apr-inc-1-v1")
+    assert record is not None and record.status == "consumed"
 
 
 def test_execution_sends_the_approved_action_and_hands_over_on_refusal() -> None:
@@ -522,6 +602,7 @@ def test_execution_sends_the_approved_action_and_hands_over_on_refusal() -> None
     assert audit.entries[0].args == {
         "action": "recreate_index",
         "params": {"name": "ix_transactions_company"},
+        "approval_token": "<redacted>",
     }
 
 

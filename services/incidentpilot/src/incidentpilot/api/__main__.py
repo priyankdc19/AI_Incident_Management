@@ -6,8 +6,10 @@ laptop or the model budget.
 
 import logging
 from concurrent.futures import ThreadPoolExecutor
+from typing import Any
 
 import uvicorn
+from langgraph.types import Command
 
 from incidentpilot import memory
 from incidentpilot.api import incidents
@@ -16,7 +18,7 @@ from incidentpilot.api.runner import run_live
 from incidentpilot.harness import approvals
 from incidentpilot.workflow.checkpoint import pool, saver
 from incidentpilot.workflow.settings import WorkflowSettings
-from incidentpilot.workflow.state import IncidentState
+from incidentpilot.workflow.state import ApprovalDecision, IncidentState
 
 
 def main() -> None:
@@ -32,9 +34,13 @@ def main() -> None:
     worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="incident")
 
     def start(state: IncidentState) -> None:
-        worker.submit(run_live, state, settings, connections, checkpointer)
+        worker.submit(run_live, state.incident_id, state, settings, connections, checkpointer)
 
-    app = create_app(connections, checkpointer, start)
+    def resume(incident_id: str, decision: ApprovalDecision) -> None:
+        answer: Command[Any] = Command(resume=decision.model_dump())
+        worker.submit(run_live, incident_id, answer, settings, connections, checkpointer)
+
+    app = create_app(connections, checkpointer, start, resume)
     try:
         uvicorn.run(app, host=settings.api_host, port=settings.api_port, log_level="info")
     finally:

@@ -24,6 +24,10 @@ class WorkflowSettings(BaseSettings):
     harness_tool_retries: int = Field(default=2, ge=0)
     harness_result_max_chars: int = Field(default=16_000, ge=1_000)
     approval_ttl_minutes: float = Field(default=15, gt=0)
+    # signs approval tokens; the remediation server verifies them with the same key
+    approval_signing_key: SecretStr = SecretStr("")
+    # a restart can take longer than a read (the server allows 35 s)
+    harness_execute_timeout_s: float = Field(default=40.0, gt=0)
     # Evaluation only: approve every proposal without a person. Honoured for replay incidents only,
     # audited as `eval:auto-approve`; a live incident always waits for a person.
     eval_auto_approve: bool = False

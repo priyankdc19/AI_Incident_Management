@@ -211,6 +211,12 @@ services:
       POSTGRES_PORT: "5432"
       INCIDENTPILOT_DB_USER: ${INCIDENTPILOT_DB_USER:-incidentpilot_app}
       INCIDENTPILOT_DB_PASSWORD: ${INCIDENTPILOT_DB_PASSWORD:?set INCIDENTPILOT_DB_PASSWORD in .env}
+      # Execution (Phase 6): verifies approval tokens itself; the executions ledger is in the
+      # incidentpilot database; restarts go only to the fault controller's narrow endpoint.
+      INCIDENTPILOT_DB_NAME: incidentpilot
+      APPROVAL_SIGNING_KEY: ${APPROVAL_SIGNING_KEY:?set APPROVAL_SIGNING_KEY in .env}
+      FAULT_CONTROLLER_URL: http://fault-controller:8002
+      SANDBOX_OPS_API_KEY: ${SANDBOX_OPS_API_KEY:?set SANDBOX_OPS_API_KEY in .env}
     ports:
       - "127.0.0.1:8010:8010"
     depends_on:

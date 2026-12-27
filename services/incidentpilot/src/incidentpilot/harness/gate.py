@@ -28,6 +28,11 @@ class Tools(Protocol):
     ) -> ToolResult: ...
 
 
+# arguments the audit log records only as present: a token is a credential, even a one-time one
+SECRET_ARGS = frozenset({"approval_token"})
+REDACTED = "<redacted>"
+
+
 class StepTools:
     def __init__(
         self, tools: Tools, step: Step, audit: AuditLog, policy: CallPolicy | None = None
@@ -96,7 +101,7 @@ class StepTools:
             action="tool_call",
             outcome=outcome,
             tool=tool,
-            args=args,
+            args={k: REDACTED if k in SECRET_ARGS else v for k, v in args.items()},
             attempts=attempts,
             result=result or {},
             flags=found,

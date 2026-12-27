@@ -14,6 +14,7 @@ import anyio.to_thread
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
+from mcp_servers.execution import Execution, Executor
 from mcp_servers.models import ErrorCode, ToolFailureError
 from mcp_servers.sources import Source, SourceUnavailableError
 from mcp_servers.tools import logs, metrics, platform, remediation
@@ -33,11 +34,12 @@ class Caller:
     def __init__(self, server: str, mode: str, timeout_s: float) -> None:
         self.server, self.mode, self.timeout_s = server, mode, timeout_s
 
-    async def __call__(self, tool: str, fn: Callable[[], T]) -> T:
+    async def __call__(self, tool: str, fn: Callable[[], T], timeout_s: float | None = None) -> T:
         started = time.monotonic()
         outcome = "ok"
+        limit = timeout_s or self.timeout_s
         try:
-            with anyio.fail_after(self.timeout_s):
+            with anyio.fail_after(limit):
                 return await anyio.to_thread.run_sync(fn, abandon_on_cancel=True)
         except ToolFailureError as failure:
             outcome = failure.code.value
@@ -48,7 +50,7 @@ class Caller:
             raise ToolError(unavailable.payload()) from exc
         except TimeoutError as exc:
             outcome = ErrorCode.TIMEOUT.value
-            late = ToolFailureError(ErrorCode.TIMEOUT, f"the tool took over {self.timeout_s:g} s")
+            late = ToolFailureError(ErrorCode.TIMEOUT, f"the tool took over {limit:g} s")
             raise ToolError(late.payload()) from exc
         finally:
             fields = {
@@ -188,7 +190,13 @@ def platform_server(source: Source, timeout_s: float) -> MCPServer:
     return server
 
 
-def remediation_server(mode: Literal["live", "replay"], timeout_s: float) -> MCPServer:
+# a restart can take longer than a read; the executor's own HTTP timeout is shorter than this
+EXECUTE_TIMEOUT_S = 35.0
+
+
+def remediation_server(
+    mode: Literal["live", "replay"], timeout_s: float, executor: Executor | None = None
+) -> MCPServer:
     server = MCPServer("remediation", instructions="The action catalog and the gated execute step.")
     call = Caller("remediation", mode, timeout_s)
 
@@ -200,21 +208,24 @@ def remediation_server(mode: Literal["live", "replay"], timeout_s: float) -> MCP
     @server.tool()
     async def execute_action(
         action: str, params: dict[str, Any] | None = None, approval_token: str | None = None
-    ) -> str:
-        """Run one catalog action. Refused unless a valid human approval token is given."""
-        await call(
+    ) -> Execution:
+        """Run one catalog action. Refused unless a valid human approval token is given; a token
+        is used once, and using it again returns the first result without running anything."""
+        return await call(
             "execute_action",
-            lambda: remediation.execute_action(action, params or {}, approval_token),
+            lambda: remediation.execute_action(action, params or {}, approval_token, executor),
+            EXECUTE_TIMEOUT_S,
         )
-        return "executed"
 
     return server
 
 
-def build(source: Source, timeout_s: float) -> dict[str, MCPServer]:
+def build(
+    source: Source, timeout_s: float, executor: Executor | None = None
+) -> dict[str, MCPServer]:
     return {
         "metrics": metrics_server(source, timeout_s),
         "logs": logs_server(source, timeout_s),
         "platform": platform_server(source, timeout_s),
-        "remediation": remediation_server(source.mode, timeout_s),
+        "remediation": remediation_server(source.mode, timeout_s, executor),
     }

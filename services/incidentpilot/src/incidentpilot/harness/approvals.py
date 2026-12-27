@@ -14,7 +14,7 @@ from psycopg import Connection
 from psycopg.rows import DictRow
 from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from incidentpilot.workflow.state import ApprovalDecision, RemediationProposal
 
@@ -40,7 +40,8 @@ CREATE TABLE IF NOT EXISTS approvals (
     expires_at timestamptz NOT NULL,
     decided_at timestamptz,
     decided_by text,
-    comment text
+    comment text,
+    request jsonb NOT NULL DEFAULT '{}'
 )
 """
 
@@ -61,6 +62,8 @@ class Approval(BaseModel):
     decided_at: datetime | None = None
     decided_by: str | None = None
     comment: str | None = None
+    # what the approver is shown: the proposal, the diagnosis, flagged evidence
+    request: dict[str, Any] = Field(default_factory=dict)
 
     def binds(self, incident_id: str, proposal: RemediationProposal) -> bool:
         return (self.incident_id, self.action, self.params, self.proposal_version) == (
@@ -89,9 +92,14 @@ def approval_id(incident_id: str, proposal: RemediationProposal) -> str:
 
 
 def new_approval(
-    incident_id: str, proposal: RemediationProposal, now: datetime, ttl: timedelta
+    incident_id: str,
+    proposal: RemediationProposal,
+    now: datetime,
+    ttl: timedelta,
+    request: dict[str, Any] | None = None,
 ) -> Approval:
     return Approval(
+        request=request or {},
         approval_id=approval_id(incident_id, proposal),
         incident_id=incident_id,
         action=proposal.action,
@@ -128,6 +136,10 @@ class Approvals(Protocol):
 
     def save(self, approval: Approval) -> None: ...
 
+    def pending(self, now: datetime) -> list[Approval]:
+        """Approvals still waiting for a decision and not yet expired, oldest first."""
+        ...
+
 
 class PostgresApprovals:
     def __init__(self, connections: ConnectionPool[Connection[DictRow]]) -> None:
@@ -137,8 +149,8 @@ class PostgresApprovals:
         with self.connections.connection() as conn:
             conn.execute(
                 "INSERT INTO approvals (approval_id, incident_id, action, params, "
-                "proposal_version, status, created_at, expires_at) "
-                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (approval_id) DO NOTHING",
+                "proposal_version, status, created_at, expires_at, request) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (approval_id) DO NOTHING",
                 (
                     approval.approval_id,
                     approval.incident_id,
@@ -148,6 +160,7 @@ class PostgresApprovals:
                     approval.status,
                     approval.created_at,
                     approval.expires_at,
+                    Jsonb(approval.request),
                 ),
             )
         stored = self.get(approval.approval_id)
@@ -176,6 +189,15 @@ class PostgresApprovals:
                 ),
             )
 
+    def pending(self, now: datetime) -> list[Approval]:
+        with self.connections.connection() as conn:
+            rows = conn.execute(
+                "SELECT * FROM approvals WHERE status = 'pending' AND expires_at > %s "
+                "ORDER BY created_at",
+                (now,),
+            ).fetchall()
+        return [Approval(**row) for row in rows]
+
 
 class MemoryApprovals:
     """For tests and dry runs that have no database."""
@@ -191,6 +213,10 @@ class MemoryApprovals:
 
     def save(self, approval: Approval) -> None:
         self.rows[approval.approval_id] = approval
+
+    def pending(self, now: datetime) -> list[Approval]:
+        waiting = [a for a in self.rows.values() if a.status == "pending" and not a.expired(now)]
+        return sorted(waiting, key=lambda a: a.created_at)
 
 
 def setup(conn: Connection[Any]) -> None:

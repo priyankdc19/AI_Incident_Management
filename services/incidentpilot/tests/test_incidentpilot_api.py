@@ -2,6 +2,7 @@
 Qdrant."""
 
 from collections.abc import Iterator
+from datetime import timedelta
 from typing import Any, cast
 
 import pytest
@@ -15,6 +16,8 @@ from incidentpilot import memory
 from incidentpilot.api import incidents
 from incidentpilot.api.app import create_app
 from incidentpilot.api.runner import config
+from incidentpilot.harness import approvals as approval_records
+from incidentpilot.harness.approvals import PostgresApprovals, new_approval, utc_now
 from incidentpilot.knowledge.store import QdrantStore, StoredPoint
 from incidentpilot.memory import LongTermMemory, skip_reason
 from incidentpilot.workflow.checkpoint import pool, saver
@@ -22,6 +25,7 @@ from incidentpilot.workflow.graph import Agents, build_graph
 from incidentpilot.workflow.settings import WorkflowSettings
 from incidentpilot.workflow.state import (
     Alert,
+    ApprovalDecision,
     Diagnosis,
     Fact,
     IncidentState,
@@ -53,6 +57,7 @@ def connections(postgres_settings: WorkflowSettings) -> Iterator[Pool]:
     with connections.connection() as conn:
         incidents.setup(conn)
         memory.setup(conn)
+        approval_records.setup(conn)
     yield connections
     connections.close()
 
@@ -75,9 +80,24 @@ def started() -> Started:
     return Started()
 
 
+class Resumed:
+    def __init__(self) -> None:
+        self.decisions: list[tuple[str, ApprovalDecision]] = []
+
+    def __call__(self, incident_id: str, decision: ApprovalDecision) -> None:
+        self.decisions.append((incident_id, decision))
+
+
 @pytest.fixture
-def client(connections: Pool, checkpointer: PostgresSaver, started: Started) -> TestClient:
-    return TestClient(create_app(connections, checkpointer, started))
+def resumed() -> Resumed:
+    return Resumed()
+
+
+@pytest.fixture
+def client(
+    connections: Pool, checkpointer: PostgresSaver, started: Started, resumed: Resumed
+) -> TestClient:
+    return TestClient(create_app(connections, checkpointer, started, resumed))
 
 
 def test_a_firing_alert_opens_a_live_incident(client: TestClient, started: Started) -> None:
@@ -228,3 +248,72 @@ def test_the_graph_runs_remember_after_the_report() -> None:
     graph = build_graph(agents, WorkflowSettings(_env_file=None), remember=node("remember"))
     graph.invoke(_resolved(outcome=None, approval_status=None))
     assert seen == ["triage", "report", "remember"]
+
+
+# Approval endpoints (6.2c): the API hands a decision to the waiting incident; the workflow
+# applies it.
+
+
+def _waiting_for_approval(client: TestClient, connections: Pool, minutes: float = 15) -> str:
+    incident_id = client.post("/alerts", json=_webhook(FIRING)).json()["created"][0]
+    proposal = RemediationProposal(
+        action="set_db_pool_size", params={"pool_size": 20}, risk="low", expected_effect="ok"
+    )
+    approval = new_approval(
+        incident_id,
+        proposal,
+        utc_now(),
+        timedelta(minutes=minutes),
+        {"proposal": proposal.model_dump(), "root_cause": "pool too small"},
+    )
+    PostgresApprovals(connections).open(approval)
+    with connections.connection() as conn:
+        incidents.set_status(conn, incident_id, "awaiting_approval")
+    return approval.approval_id
+
+
+def test_pending_approvals_show_what_the_approver_needs(
+    client: TestClient, connections: Pool
+) -> None:
+    approval_id = _waiting_for_approval(client, connections)
+    [pending] = client.get("/approvals/pending").json()
+    assert pending["approval_id"] == approval_id and pending["status"] == "pending"
+    assert pending["request"]["root_cause"] == "pool too small"
+    assert pending["params"] == {"pool_size": 20}
+
+
+def test_an_expired_approval_is_not_listed(client: TestClient, connections: Pool) -> None:
+    _waiting_for_approval(client, connections, minutes=-1)
+    assert client.get("/approvals/pending").json() == []
+
+
+def test_a_decision_resumes_the_incident_once(
+    client: TestClient, connections: Pool, resumed: Resumed
+) -> None:
+    approval_id = _waiting_for_approval(client, connections)
+    body = {"decision": "approve", "by": "alice", "comment": "go"}
+    assert client.post(f"/approvals/{approval_id}", json=body).status_code == 202
+    [(incident_id, decision)] = resumed.decisions
+    assert decision == ApprovalDecision(approval_id=approval_id, **body)
+    with connections.connection() as conn:
+        row = incidents.get(conn, incident_id)
+    assert row is not None and row.status == "queued"
+    again = client.post(f"/approvals/{approval_id}", json=body)
+    assert again.status_code == 409 and len(resumed.decisions) == 1
+
+
+def test_a_decided_or_unknown_approval_cannot_be_decided(
+    client: TestClient, connections: Pool, resumed: Resumed
+) -> None:
+    approval_id = _waiting_for_approval(client, connections)
+    store = PostgresApprovals(connections)
+    record = store.get(approval_id)
+    assert record is not None
+    store.save(record.model_copy(update={"status": "consumed"}))
+    body = {"decision": "approve", "by": "alice"}
+    refused = client.post(f"/approvals/{approval_id}", json=body)
+    assert refused.status_code == 409 and refused.json()["detail"] == "approval is consumed"
+    assert client.post("/approvals/apr-unknown", json=body).status_code == 404
+    bad = client.post(f"/approvals/{approval_id}", json={"decision": "approve_all", "by": "a"})
+    assert bad.status_code == 422
+    assert resumed.decisions == []

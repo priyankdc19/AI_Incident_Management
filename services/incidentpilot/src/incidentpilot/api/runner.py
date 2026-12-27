@@ -7,6 +7,7 @@ from typing import Any
 
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.postgres import PostgresSaver
+from langgraph.types import Command
 from psycopg import Connection
 from psycopg.rows import DictRow
 from psycopg_pool import ConnectionPool
@@ -33,19 +34,22 @@ def config(incident_id: str) -> RunnableConfig:
 
 
 def run_live(
-    state: IncidentState,
+    incident_id: str,
+    graph_input: IncidentState | Command[Any],
     settings: WorkflowSettings,
     connections: ConnectionPool[Connection[DictRow]],
     checkpointer: PostgresSaver,
 ) -> None:
+    """Start an incident (`graph_input` is its first state) or resume one waiting for approval
+    (`graph_input` is `Command(resume=<decision>)`), until it ends or waits again."""
     with connections.connection() as conn:
-        incidents.set_status(conn, state.incident_id, "running")
+        incidents.set_status(conn, incident_id, "running")
     llm_settings, knowledge = LLMSettings(), KnowledgeSettings()
     llm = LLMClient(llm_settings)
     store = QdrantStore(knowledge.qdrant_url, knowledge.qdrant_collection)
     try:
         tools = McpTools.live(settings.mcp_base_url)
-        audit = PostgresAuditLog(connections, state.incident_id, "live", settings.audit_schema)
+        audit = PostgresAuditLog(connections, incident_id, "live", settings.audit_schema)
         retriever = Retriever(store, llm)
         approvals = PostgresApprovals(connections)
         agents = build_agents(
@@ -58,23 +62,23 @@ def run_live(
             settings.long_term_memory_writes,
         )
         graph = build_graph(agents, settings, checkpointer, remember=memory)
-        values: dict[str, Any] = graph.invoke(state, config(state.incident_id))
-        waiting = bool(graph.get_state(config(state.incident_id)).interrupts)
+        values: dict[str, Any] = graph.invoke(graph_input, config(incident_id))
+        waiting = bool(graph.get_state(config(incident_id)).interrupts)
         final = IncidentState.model_validate(values)
     except Exception as error:
-        logger.exception("incident %s failed", state.incident_id)
+        logger.exception("incident %s failed", incident_id)
         with connections.connection() as conn:
-            incidents.set_status(conn, state.incident_id, "failed", error=type(error).__name__)
+            incidents.set_status(conn, incident_id, "failed", error=type(error).__name__)
         return
     finally:
         llm.close()
         store.close()
     if waiting:
-        # saved in the checkpoint; the approval endpoints (6.2c) resume it
+        # saved in the checkpoint; POST /approvals/{id} resumes it
         with connections.connection() as conn:
-            incidents.set_status(conn, state.incident_id, "awaiting_approval")
-        logger.info("incident %s waits for approval", state.incident_id)
+            incidents.set_status(conn, incident_id, "awaiting_approval")
+        logger.info("incident %s waits for approval", incident_id)
         return
     with connections.connection() as conn:
-        incidents.set_status(conn, state.incident_id, "done", outcome=final.outcome)
-    logger.info("incident %s done: %s", state.incident_id, final.outcome)
+        incidents.set_status(conn, incident_id, "done", outcome=final.outcome)
+    logger.info("incident %s done: %s", incident_id, final.outcome)

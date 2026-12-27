@@ -2,18 +2,24 @@
 
 Only this step may call `execute_action` (the allowlist). Before anything is sent the approval
 record is checked again: approved, not expired, and bound to this incident, action, parameters and
-proposal version. The remediation server verifies the approval itself as well (6.2c); until then
-it refuses every action, so nothing is executed. A replay recording has nothing to act on, so in
-replay nothing is sent.
+proposal version. Then a token is signed from the record (`incident_catalog.approval_token`); the
+remediation server verifies it itself and runs each approval at most once, and the record becomes
+`consumed`. A replay recording has nothing to act on, so in replay nothing is sent.
 """
 
 from typing import Any
 
-from incidentpilot.harness.approvals import Approvals, Clock
+from incident_catalog.approval_token import Grant, sign
+
+from incidentpilot.harness.approvals import Approval, Approvals, Clock
 from incidentpilot.harness.audit import AuditEntry, AuditLog
 from incidentpilot.harness.gate import StepTools, Tools
 from incidentpilot.harness.policy import CallPolicy
 from incidentpilot.workflow.state import IncidentState, TimelineEvent
+
+
+def _stop(reason: str) -> dict[str, Any]:
+    return {"escalation_reason": reason, "timeline": [TimelineEvent(node="execute", note=reason)]}
 
 
 class ExecutionAgent:
@@ -23,10 +29,12 @@ class ExecutionAgent:
         audit: AuditLog,
         approvals: Approvals,
         clock: Clock,
+        signing_key: str,
         policy: CallPolicy | None = None,
     ) -> None:
         self.tools = StepTools(tools, "execution", audit, policy)
         self.audit, self.approvals, self.clock = audit, approvals, clock
+        self.signing_key = signing_key
 
     def __call__(self, state: IncidentState) -> dict[str, Any]:
         proposal = state.proposal
@@ -35,14 +43,14 @@ class ExecutionAgent:
         if self.tools.mode == "replay":
             note = "replay: a recording cannot be changed, nothing was executed"
             return {"timeline": [TimelineEvent(node="execute", note=note)]}
-        args = {"action": proposal.action, "params": proposal.params}
+        args: dict[str, Any] = {"action": proposal.action, "params": proposal.params}
         approval = self.approvals.get(state.approval_id or "")
         problem = (
             approval.problem(state.incident_id, proposal, self.clock())
             if approval
             else f"no approval record {state.approval_id}"
         )
-        if problem:
+        if approval is None or problem:
             self.audit.record(
                 AuditEntry(
                     actor="agent:execution",
@@ -53,17 +61,28 @@ class ExecutionAgent:
                     result={"error": problem},
                 )
             )
-            reason = f"execution refused: {problem}"
-            return {
-                "escalation_reason": reason,
-                "timeline": [TimelineEvent(node="execute", note=reason)],
-            }
+            return _stop(f"execution refused: {problem}")
+        args["approval_token"] = sign(_grant(approval), self.signing_key)
         result = self.tools.call("execute_action", args)
         if not result.ok:
-            reason = f"execution failed: {result.data.get('error', result.data)}"
-            return {
-                "escalation_reason": reason,
-                "timeline": [TimelineEvent(node="execute", note=reason)],
-            }
+            return _stop(f"execution failed: {result.data.get('error', result.data)}")
+        # the server claimed this approval: it can never be used again
+        self.approvals.save(approval.model_copy(update={"status": "consumed"}))
+        if not result.data.get("succeeded"):
+            code, answer = result.data.get("status_code"), result.data.get("response")
+            return _stop(f"execution failed: the target answered {code}: {answer}")
+        again = " (already run for this approval; nothing was run again)"
         note = f"executed {proposal.action} {proposal.params}"
+        note += again if result.data.get("replayed") else ""
         return {"timeline": [TimelineEvent(node="execute", note=note)]}
+
+
+def _grant(approval: Approval) -> Grant:
+    return Grant(
+        approval_id=approval.approval_id,
+        incident_id=approval.incident_id,
+        action=approval.action,
+        params=approval.params,
+        proposal_version=approval.proposal_version,
+        expires_at=approval.expires_at.isoformat(),
+    )

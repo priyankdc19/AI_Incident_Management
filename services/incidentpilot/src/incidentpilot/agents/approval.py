@@ -63,8 +63,10 @@ class ApprovalStep:
     def __call__(self, state: IncidentState) -> dict[str, Any]:
         if state.proposal is None:
             raise ValueError("approval needs a proposal")
-        opened = new_approval(state.incident_id, state.proposal, self.clock(), self.ttl)
-        approval = self.approvals.open(opened)
+        now = self.clock()
+        opened = new_approval(state.incident_id, state.proposal, now, self.ttl)
+        shown = request(state, opened)
+        approval = self.approvals.open(opened.model_copy(update={"request": shown}))
         shown = request(state, approval)
         if self.eval_auto_approve and state.source == "replay":
             answer = ApprovalDecision(approval_id=approval.approval_id, decision="approve", by=AUTO)

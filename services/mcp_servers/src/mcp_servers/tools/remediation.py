@@ -1,8 +1,8 @@
 """Remediation tools: the action catalog and the gated execute step.
 
-Until approval verification exists (Phase 6), execute_action validates the request against the
-catalog and refuses it: without a token, and also with one. It has no client for the admin API or
-the restart endpoint yet, and never any access to Docker (decision 18).
+execute_action validates the request against the catalog, then hands it to the executor, which
+verifies the approval token itself and runs the action at most once (`mcp_servers.execution`).
+No access to Docker (decision 18).
 """
 
 from typing import Any
@@ -10,6 +10,7 @@ from typing import Any
 from incident_catalog import ACTIONS, Proposal
 from pydantic import BaseModel, ValidationError
 
+from mcp_servers.execution import Execution, Executor
 from mcp_servers.models import ErrorCode, ToolFailureError
 
 
@@ -40,19 +41,23 @@ def list_actions() -> ActionList:
     )
 
 
-def execute_action(action: str, params: dict[str, Any], approval_token: str | None) -> None:
-    """Refuse: an unknown action or bad params is invalid input; anything else needs approval."""
+def execute_action(
+    action: str, params: dict[str, Any], approval_token: str | None, executor: Executor | None
+) -> Execution:
+    """An unknown action or bad params is invalid input; anything else needs a valid approval
+    token, which the executor checks itself. A replay server has no executor and runs nothing."""
     if action not in ACTIONS:
         raise ToolFailureError(ErrorCode.INVALID_INPUT, "action is not in the action catalog")
     try:
-        Proposal(action=action, params=params)
+        proposal = Proposal(action=action, params=params)
     except ValidationError as exc:
         raise ToolFailureError(ErrorCode.INVALID_INPUT, "params do not match the action") from exc
     if not approval_token:
         raise ToolFailureError(
             ErrorCode.REFUSED, "an approval token is required; nothing was executed"
         )
-    raise ToolFailureError(
-        ErrorCode.REFUSED,
-        "approval tokens cannot be verified yet; nothing was executed",
-    )
+    if executor is None:
+        raise ToolFailureError(
+            ErrorCode.REFUSED, "this server replays a recording; nothing was executed"
+        )
+    return executor.execute(proposal, approval_token)

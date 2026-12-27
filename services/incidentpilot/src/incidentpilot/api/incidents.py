@@ -72,6 +72,16 @@ def set_status(
     )
 
 
+def take_for_resume(conn: Connection[Any], incident_id: str) -> bool:
+    """Move a waiting incident back to `queued`, once: a second decision finds it taken."""
+    row = conn.execute(
+        "UPDATE incidents SET status = 'queued' "
+        "WHERE incident_id = %s AND status = 'awaiting_approval' RETURNING incident_id",
+        (incident_id,),
+    ).fetchone()
+    return row is not None
+
+
 def recent(conn: Connection[Any], limit: int = 100) -> list[IncidentRow]:
     rows = conn.execute(
         "SELECT incident_id, alert, service, received_at, status, outcome, error "

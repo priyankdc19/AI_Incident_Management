@@ -1,6 +1,6 @@
 # Phase 6 reading summary: harness and human approval (for Priyank)
 
-Current state (2026-12-25): **6.1 to 6.1e, 6.2 and 6.2b done.** Updated after every task.
+Current state (2026-12-25): **6.1 to 6.1e and 6.2 to 6.2d done.** Updated after every task.
 
 ## What Phase 6 is for
 Phase 5 made the agents work. Phase 6 makes them safe to run against a real system: they can only do what they
@@ -126,4 +126,28 @@ proposal version. It starts as `pending` and expires 15 minutes later.
   and the same incident, action, parameters and version. If anything differs, nothing is sent.
 
 In the tests the clock is a value the test moves forward ("15 minutes later") instead of waiting 15 minutes.
+
+## 6.2c and 6.2d The signed token and running each approval once
+**The endpoints.** `GET /approvals/pending` lists the approvals waiting for a person, with the proposal, the
+diagnosis and any flagged evidence. `POST /approvals/{id}` with `approve`, `reject` or `request_revision`, your
+name and a comment wakes the waiting incident up with your decision; a second decision for the same approval is
+refused.
+
+**The token.** A *signed token* is a small piece of text that says exactly what was approved (which approval,
+incident, action, parameters, version, and until when), plus a signature. The signature is made with a secret key
+(`APPROVAL_SIGNING_KEY`, in `.env`) using HMAC: anyone with the key can check that the text was not changed, and
+nobody without the key can make a valid one. The execute step makes a token from the approved record just before
+sending the action.
+
+**The remediation server checks it itself.** Before doing anything it checks the signature, the expiry and that
+the token is for exactly this action and these parameters. This is the second lock: even a call that somehow
+skipped IncidentPilot's own checks cannot run an action without a valid token.
+
+**Running each approval at most once.** The server writes the approval id into an `executions` table before it
+calls the demo app. If the same token comes again (a retry after a timeout, or someone replaying it), the server
+finds the id there and returns the first result without running anything. This is what an *idempotency key* is:
+a name for one operation, so repeating the request cannot repeat the effect. Afterwards the approval is marked
+`consumed`.
+
+The token is never written to the audit log; it appears there as `<redacted>`.
 

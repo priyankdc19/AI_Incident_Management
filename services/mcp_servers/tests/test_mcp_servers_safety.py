@@ -74,11 +74,14 @@ def test_execute_action_refuses_without_a_token(bundle: Path) -> None:
     }
 
 
-def test_execute_action_refuses_even_with_a_token_until_phase_6(bundle: Path) -> None:
+def test_a_replay_server_runs_nothing_even_with_a_token(bundle: Path) -> None:
     args = {"action": "restart_service", "params": {"service": "api"}, "approval_token": "x" * 40}
     error, payload = call(bundle, "remediation", "execute_action", args)
     assert error
-    assert payload["code"] == "refused"
+    assert payload == {
+        "code": "refused",
+        "message": "this server replays a recording; nothing was executed",
+    }
 
 
 def test_the_servers_have_no_docker_access() -> None:

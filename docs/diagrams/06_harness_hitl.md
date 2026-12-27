@@ -1,6 +1,6 @@
 # Phase 6: harness and human-in-the-loop (in progress)
 
-Drawn from `docs/prompts/PHASE_06_HARNESS_HITL.md` and `docs/SPEC.md` 5.5 and 7. Built so far: per-step tool allowlists (6.1), step and budget limits, timeouts, retries and the result cap (6.1b), argument and answer checks against the tool schemas (6.1c), the append-only audit log (6.1d), the injection flag (6.1e), in `incidentpilot.harness`; the approval interrupt and the execute step (6.2); approval records bound to the proposal, with expiry (6.2b); dashed boxes are planned.
+Drawn from `docs/prompts/PHASE_06_HARNESS_HITL.md` and `docs/SPEC.md` 5.5 and 7. Built so far: per-step tool allowlists (6.1), step and budget limits, timeouts, retries and the result cap (6.1b), argument and answer checks against the tool schemas (6.1c), the append-only audit log (6.1d), the injection flag (6.1e), in `incidentpilot.harness`; the approval interrupt and the execute step (6.2); approval records bound to the proposal, with expiry (6.2b); signed tokens checked by the remediation server, run at most once (6.2c); dashed boxes are planned.
 
 ## 1. The harness around every tool call
 
@@ -63,8 +63,8 @@ flowchart TD
 ## 3. Approval states
 
 An approval is bound to the incident id, action, parameters and proposal version. It expires (default 15 minutes)
-and can be used once. Built in 6.2b: `pending`, `approved`, `rejected`, `revision_requested`, `expired`, in the
-`approvals` table; `consumed` arrives with the token in 6.2c.
+and can be used once. Built: `pending`, `approved`, `rejected`, `revision_requested`, `expired` (6.2b) and `consumed` (6.2c), in the
+`approvals` table.
 
 ```mermaid
 stateDiagram-v2
@@ -87,26 +87,38 @@ stateDiagram-v2
 
 ## 4. Approve, execute, verify
 
-The interrupt, the decision and the execute step are built (6.2); the signed token and the server's own check
-arrive in 6.2c, and until then the remediation server refuses every action.
+Built (6.2 to 6.2c). The token is HMAC-SHA256 over the bound fields with `APPROVAL_SIGNING_KEY`; the audit log
+stores it as `<redacted>`.
 
 ```mermaid
 sequenceDiagram
+    participant H as Person
+    participant API as IncidentPilot API
     participant G as Workflow
-    participant H as Human
     participant HR as Harness
     participant R as Remediation MCP
-    participant A as Demo admin API
-    G->>G: interrupt: pause at approval
-    G-->>H: proposal, evidence, flagged text
-    H->>G: approve (bound token)
-    G->>HR: execute_action(proposal, token)
-    HR->>R: allowlisted for the execution step only
-    R->>R: verify the token itself
-    R->>A: catalog action, or the narrow restart endpoint
-    A-->>R: done
-    R-->>G: result, token consumed
-    G->>G: verify with independent queries
+    participant L as executions ledger
+    participant A as Demo admin API / restart endpoint
+    G->>G: approval: open record, interrupt (awaiting_approval)
+    H->>API: GET /approvals/pending
+    API-->>H: proposal, diagnosis, flagged evidence, expiry
+    H->>API: POST /approvals/{id} approve
+    API->>G: resume with the decision (once)
+    G->>G: record approved and audited
+    G->>G: execute: record still approved, unexpired, bound?
+    G->>HR: execute_action(action, params, signed token)
+    HR->>R: allowlisted for the execution step only (token redacted in audit)
+    R->>R: verify signature, expiry, same action and params
+    R->>L: claim the approval id
+    alt first use
+        R->>A: catalog action (admin API) or restart (narrow endpoint)
+        A-->>R: answer
+        R->>L: store the result
+    else used before
+        L-->>R: first result, nothing run
+    end
+    R-->>G: result
+    G->>G: record consumed, then verify with independent queries
 ```
 
 ## 5. Pause and resume (planned, 6.4)

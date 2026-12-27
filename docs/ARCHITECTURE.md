@@ -51,10 +51,12 @@ frontend 5173 · Postgres 5432 · Qdrant 6333 · Prometheus 9090 · Alertmanager
 ## Postgres databases and schemas
 - `demo_app`: System A's data. IncidentPilot's role reads only `change_events` and session activity.
 - `incidentpilot`, schema `ground_truth`: fault runs and labels; the fault controller writes, the evaluation runner reads, IncidentPilot's role is denied.
-- `incidentpilot`, schema `workflow`: owned by IncidentPilot's role (`incidentpilot_app`); LangGraph checkpoints (decision 47), the `incidents` index, the `resolutions` table (long-term memory, decision 49) and the `approvals` table (decision 58).
+- `incidentpilot`, schema `workflow`: owned by IncidentPilot's role (`incidentpilot_app`); LangGraph checkpoints (decision 47), the `incidents` index, the `resolutions` table (long-term memory, decision 49) the `approvals` table (decision 58) and the `executions` ledger, written only by the remediation MCP server, one row per approval ever run (decision 59).
 - `incidentpilot`, schema `audit`: the append-only audit log `audit.events` (decision 55); owned by the admin and created by the database setup step; IncidentPilot's role may only INSERT and SELECT, the evaluation runner only SELECT, and a trigger refuses UPDATE, DELETE and TRUNCATE for everyone.
 
 ## IncidentPilot API (Phase 5.3)
 `uv run python -m incidentpilot.api` (or `.\tasks.ps1 api`) runs on the host at 127.0.0.1:8000, where Alertmanager's
 webhook already points (`host.docker.internal:8000`). `POST /alerts`, `GET /incidents`, `GET /incidents/{id}`. Incidents
-run one at a time in a background thread, in live mode against the MCP servers on port 8010.
+run one at a time in a background thread, in live mode against the MCP servers on port 8010. Approvals (Phase 6):
+`GET /approvals/pending` lists what waits for a person, `POST /approvals/{id}` (`approve`, `reject`,
+`request_revision`, `by`, `comment`) resumes the waiting incident; there is no login in the demo.

@@ -579,4 +579,24 @@ Each entry: date · decision · why · alternatives considered.
     tests move time instead of sleeping. Alternatives: a random id stored in the state (a re-run before the
     checkpoint would open a second record), keeping approvals only in the checkpoint (the endpoints and the
     remediation server need to query them), an approval per incident (a revised proposal could reuse it).
+59. **2026-12-27 · Signed approval tokens, checked by the remediation server, run at most once.** The execute step
+    signs a token from the approved record just before sending: HMAC-SHA256 with `APPROVAL_SIGNING_KEY` over the
+    canonical JSON of the approval id, incident, action, parameters, proposal version and expiry
+    (`incident_catalog.approval_token`, shared by both sides). The remediation MCP server verifies it itself: a
+    valid signature, not expired, and exactly the action and parameters in the call; anything else is refused
+    and nothing runs. It then claims the approval id in the `executions` ledger (`workflow` schema, written only
+    by the server) before calling the demo admin API or the fault controller's restart endpoint; the approval id
+    is the idempotency key, so a replayed token, or the harness retrying after a timeout, gets the first result
+    back and runs nothing, and a call still in progress is refused rather than started twice. A target that does
+    not answer is recorded and never tried again, since the change may have happened. After the server answers,
+    the record becomes `consumed`, and the harness's own check refuses it from then on. Execution has its own
+    timeouts (30 s to the target, 35 s in the server, 40 s in the harness) because a restart can take longer
+    than a read. The token is stored in the audit log as `<redacted>`. A replay server has no executor and runs
+    nothing. Endpoints: `GET /approvals/pending` (pending and unexpired, with what the approver needs, stored on
+    the record when it is opened) and `POST /approvals/{id}`, which moves the waiting incident back to `queued`
+    exactly once and resumes it with the decision; the workflow applies it (decisions 57 and 58). There is no
+    login in the demo, so `by` names the person; a real deployment would take it from the identity provider.
+    Alternatives: a token issued at decision time and kept in the state (a longer-lived credential in the
+    checkpoint), asymmetric signatures (one key holder on each side here, so HMAC is enough), idempotency in
+    IncidentPilot only (the server is the second lock and must not trust its caller).
 

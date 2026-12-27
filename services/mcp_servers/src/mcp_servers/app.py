@@ -14,6 +14,7 @@ from starlette.applications import Starlette
 from starlette.routing import Mount
 
 from mcp_servers import log
+from mcp_servers.execution import Executor
 from mcp_servers.servers import build
 from mcp_servers.settings import Settings
 from mcp_servers.sources import Source
@@ -52,7 +53,9 @@ def main() -> None:
     source = create_source(settings)
     bundle = settings.mcp_bundle_dir.name if settings.mcp_bundle_dir else None
     logger.info("starting", extra={"fields": {"source": source.mode, "bundle": bundle}})
-    app = create_app(build(source, settings.tool_timeout_s), settings.mcp_host)
+    # only a live server can change anything; a replay server has no executor
+    executor = Executor.from_settings(settings) if source.mode == "live" else None
+    app = create_app(build(source, settings.tool_timeout_s, executor), settings.mcp_host)
     uvicorn.run(app, host=settings.mcp_host, port=settings.mcp_port, log_level="warning")
 
 

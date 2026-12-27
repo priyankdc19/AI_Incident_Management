@@ -1,5 +1,7 @@
 """Shared catalogs: the single list of remediation actions IncidentPilot may propose, and the
-audit log table."""
+audit log table.
+
+Signed approval tokens are in `incident_catalog.approval_token`."""
 
 from incident_catalog.actions import (
     ACTIONS,

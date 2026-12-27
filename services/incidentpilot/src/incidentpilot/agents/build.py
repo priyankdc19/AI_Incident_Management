@@ -1,5 +1,6 @@
 """Assemble the six agents and the report step into the workflow's `Agents`."""
 
+from dataclasses import replace
 from datetime import timedelta
 
 from langchain_core.language_models import BaseChatModel
@@ -56,7 +57,14 @@ def build_agents(
             timedelta(minutes=settings.approval_ttl_minutes),
             settings.eval_auto_approve,
         ),
-        execute=ExecutionAgent(tools, audit, approvals, clock, policy),
+        execute=ExecutionAgent(
+            tools,
+            audit,
+            approvals,
+            clock,
+            settings.approval_signing_key.get_secret_value(),
+            replace(policy, timeout_s=settings.harness_execute_timeout_s),
+        ),
         verify=VerificationAgent(model, tools, audit, policy),
         report=report,
     )
