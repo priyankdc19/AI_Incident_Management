@@ -1,7 +1,7 @@
 # STATUS — IncidentPilot AI
 
-**Current phase:** Phase 6 — Harness + human-in-the-loop
-**Next task:** Verification prompt v2 (judge on the latest values, not the 10-minute window) and re-run `transient_spike`; then close Phase 6 (`PHASE_06_HARNESS_HITL.md`).
+**Current phase:** Phase 7 — Evaluation + Langfuse
+**Next task:** Read AGENTS.md, MASTER_PROMPT.md, STATUS.md; then 7.1 Langfuse traces per incident (`PHASE_07_EVALUATION.md`).
 
 **Blockers:** none.
 
@@ -27,7 +27,7 @@ Estimates for Phases 2–9 were revised on 2026-12-18 (see log); the phase files
 - [x] **Phase 3 — Fault campaign + datasets** (1 day + about 20 h of machine time over 2–3 nights; the pilot measured about 38 h) · `PHASE_03_DATASETS.md` — done 2026-12-23; dataset release `dataset-v1`
 - [x] **Phase 4 — MCP servers + Agentic RAG** (1 day) · `PHASE_04_MCP_RAG.md` — done 2026-12-24
 - [x] **Phase 5 — LangGraph agents + memory** (1–2 days; prompt tuning) · `PHASE_05_AGENTS_MEMORY.md` — done 2026-12-24
-- [ ] **Phase 6 — Harness + human-in-the-loop** (3 days; about 26 h of work) · `PHASE_06_HARNESS_HITL.md` — 6.1 to 6.1e, 6.2 to 6.2d, 6.3, 6.3b, 6.4 to 6.4c done
+- [x] **Phase 6 — Harness + human-in-the-loop** (3 days; about 26 h of work) · `PHASE_06_HARNESS_HITL.md` — closed 2026-12-28; `transient_spike` no-action criterion moved to Phase 7 (decision 66)
 - [ ] **Phase 7 — Evaluation + Langfuse** (1–2 days + evaluation run time) · `PHASE_07_EVALUATION.md`
 - [ ] **Phase 8 — React dashboard + demo** (1 day) · `PHASE_08_DASHBOARD_DEMO.md`
 - [ ] **Phase 9 — Improvement agent (optional)** (1 day) · `PHASE_09_IMPROVEMENT_AGENT.md`
@@ -88,3 +88,4 @@ Estimates for Phases 2–9 were revised on 2026-12-18 (see log); the phase files
 - 2026-12-27 — 6.4b done: on start the API pauses incidents the last stop left queued or running (`crash`; recent ones due at once, older than 24 h wait for a person); a thread continues due pauses every 30 s; `POST /incidents/{id}/pause` (taken before the next step), `/resume` and `/continue` (`allow_more` adds an allowance, `hand_over` goes to escalate without running the step), each audited; an incident that never reached a checkpoint starts from its stored alert; a stop of 10 min or more adds a timeline note and tells diagnosis the evidence may be out of date. Checked on the live stack: the stuck `inc-cd72e0d74958` (3 days old) was paused for a person, audited, no model call (decision 62).
 - 2026-12-28 — 6.4c done: one end-to-end test per kind of stop through the real runner, API routes, resume loop, incidents table, checkpoints, approvals and audit log on Postgres, with scripted agents: a model outage backs off 1 then 5 min and resolves after approval; a tool server outage continues at investigate; a spent budget and the step limit never resume by themselves (`resume` refused, `continue` allows more or hands over); a person's pause is taken after the step under way; an API killed mid-step leaves a running and a queued incident that pause as `crash` on start and both continue. Each counts agent calls (no finished step runs twice) and checks the audit trail. The runner now takes the graph builder as a parameter (the live one by default).
 - 2026-12-28 — Phase 6 live runs (`scripts/phase6_live_runs.py`, `docs/phase6_live_results.md`): first pass 1 of 6. Two causes: verification measured 4 s after the fix, before the windowed alert could clear (fixed: it waits up to 10 min for the incident's alert to stop firing, decision 63); remediation v1 handed correctly diagnosed incidents to a person (remediation prompt v2, provisional until compared on validation in 7.2r, owner-approved exception, decision 64). Re-run: 5 of 6 pass (one per group resolved through API approval, one execution each, recovery verified; `bad_input_batch` escalated; a person's pause held 60 s and resumed). Left: `transient_spike` now proposes `no_action_monitor` but verification judged on the 10-minute maximum that includes the spike.
+- 2026-12-28 — Phase 6 closed. Verification prompt v2 (judge the latest values; the 10-minute window still holds the incident) added, provisional like remediation v2 (decision 65). The `transient_spike` re-run was proposed wrongly (`set_api_concurrency_limit` 64; the earlier run's fix showed as a recent change to the limit, so v2's no-action rule did not apply) and was rejected by the approver, so nothing ran. The owner moved `transient_spike` ending `closed_no_action` to Phase 7 (task 7.2s, decision 66): further tuning on single live runs would fit the prompt to one incident. Every other Phase 6 criterion is met.

@@ -23,7 +23,7 @@ from incidentpilot.harness.injection import flag_events
 from incidentpilot.harness.policy import CallPolicy
 from incidentpilot.workflow.state import Evidence, IncidentState, Verification
 
-VERSION = "v1"
+VERSION = "v2"
 
 
 class Judgement(BaseModel):

@@ -664,3 +664,19 @@ Each entry: date · decision · why · alternatives considered.
     first use of the runner; if v2 is worse, remediation goes back to v1 and the Phase 6 live results are
     checked again. v1 stays in the repo. Alternatives: re-run until the model happened to propose a change (proves nothing), move the
     criterion to Phase 7 (leaves approval and execution unproven on the live stack).
+65. **2026-12-28 · Verification prompt v2, provisional like decision 64.** In the second live pass
+    `transient_spike` was proposed correctly (`no_action_monitor`) and its alert had cleared with the latest
+    error ratio at 0.0, but verification v1 judged it not recovered from the 10-minute maximum (0.67), which
+    still holds the incident itself. v1 did not say which value to judge. v2 judges the `latest` values and the
+    alert, and uses the window values only as the baseline. Same exception as decision 64, approved by the
+    owner: provisional until task 7.2r compares v1 and v2 on validation; v1 stays in the repo. Alternative:
+    pass the model only the latest values (changes what it sees without a version, hiding the change).
+66. **2026-12-28 · `transient_spike` no-action criterion moved to Phase 7.** With remediation v2 the live
+    `transient_spike` run was proposed correctly once (`no_action_monitor`, then judged by verification v1 on the
+    10-minute maximum) and wrongly once (`set_api_concurrency_limit` 64: the previous run's fix showed as a
+    recent change to the limit, so v2's rule "no recent change" did not apply, though traffic was 9 times usual).
+    Each prompt change so far was tuned on one live run; another would fit the prompt to one incident. The owner
+    moved this criterion to Phase 7 (task 7.2s), where 7.2r tunes and compares the prompts on the validation
+    split's many recorded bursts. Phase 6 closes on everything it owns, proven live: approval via the API, one
+    audited execution per approval, verified recovery for each group, escalation of bad data, a rejected
+    proposal running nothing, and a person's pause and resume. Alternative: a remediation v3 tuned on this run.

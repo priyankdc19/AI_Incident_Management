@@ -152,8 +152,9 @@ def _decide(api: httpx.Client, incident_id: str, expected: dict[str, Any]) -> st
     comment = "matches what I found" if right else f"I expected {expected['action']}"
     body = {"decision": decision, "by": APPROVER, "comment": comment}
     api.post(f"/approvals/{approval['approval_id']}", json=body).raise_for_status()
-    log(f"{incident_id}: {decision}d {action} {params}")
-    return f"{decision}d"
+    done = "approved" if right else "rejected"
+    log(f"{incident_id}: {done} {action} {params}")
+    return done
 
 
 def _audit(incident_id: str) -> dict[str, int]:

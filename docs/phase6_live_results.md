@@ -16,5 +16,5 @@ shown to IncidentPilot. `executed` counts `execute_action` calls in the audit lo
 | `fx_provider_slow` | latency | 2026-12-28 09:49 | `inc-1eeb76c92cb8` | `set_feature_flag` | `set_feature_flag` | approved | 1 | recovered | resolved | - | $0.0046 | pass |
 | `api_concurrency_limit_too_low` | errors | 2026-12-28 09:53 | `inc-7bf090e94ffa` | `set_api_concurrency_limit` | `set_api_concurrency_limit` | approved | 1 | recovered | resolved | - | $0.0044 | pass |
 | `bad_input_batch` | no-action | 2026-12-28 09:55 | `inc-713d86b027eb` | `escalate_to_human` | `escalate_to_human` | - | 0 | - | escalated | - | $0.0142 | pass |
-| `transient_spike` | no-action | 2026-12-28 10:01 | `inc-8b387db74cdd` | `no_action_monitor` | `no_action_monitor` | - | 0 | - | escalated | - | $0.0195 | FAIL: ended escalated, expected closed_no_action |
+| `transient_spike` | no-action | 2026-12-28 10:18 | `inc-70f62f088836` | `set_api_concurrency_limit` | `no_action_monitor` | rejected | 0 | - | escalated | - | $0.0052 | FAIL: ended escalated, expected closed_no_action |
 | `pause_resume` | easy | 2026-12-28 10:07 | `inc-5411df96ecec` | `restore_worker_config` | `restore_worker_config` | approved | 1 | recovered | resolved | paused after 1 entries, held 60 s, resumed | $0.0051 | pass |

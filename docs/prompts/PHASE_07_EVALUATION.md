@@ -82,6 +82,8 @@
 - Test-split report produced once, after tuning on validation only; results stated as "on our benchmark".
 - Baseline and ablation table produced on validation and test, with intervals and the held-out fault reported separately.
 - Langfuse shows full traces; CI green; STATUS.md updated.
+- A live `transient_spike` run ends `closed_no_action` (moved from Phase 6, decision 66), after the prompts are tuned
+  on validation.
 
 ## Checklist
 - [ ] Read AGENTS.md, MASTER_PROMPT.md, STATUS.md; confirm Phase 6 is closed
@@ -89,8 +91,9 @@
 - [ ] 7.1b Trace id stored on the incident record
 - [ ] 7.2 Offline eval runner for dev / validation / test
 - [ ] 7.2b All metrics computed; JSON + Markdown reports; scores in Langfuse
-- [ ] 7.2r Compare remediation prompt v1 and the provisional v2 on validation (decision 64); keep v2 only if it is at least as good, else return to v1 and re-check the Phase 6 live results
+- [ ] 7.2r Compare the provisional prompt v2 of remediation and of verification with their v1 on validation (decisions 64, 65); keep each v2 only if it is at least as good, else return to v1 and re-check the Phase 6 live results
 - [ ] 7.2c Approval compliance = 100%
+- [ ] 7.2s Live `transient_spike` run ends `closed_no_action` (`scripts/phase6_live_runs.py transient_spike`), with the prompts chosen in 7.2r (decision 66)
 - [ ] 7.2d Dev baseline recorded and thresholds written into `docs/SPEC.md`
 - [ ] 7.2e Repeats, Wilson intervals, per-fault/group results, held-out fault separate
 - [ ] 7.2f Evidence grounding metric

@@ -1,6 +1,6 @@
 # Phase 6 reading summary: harness and human approval (for Priyank)
 
-Current state (2026-12-28): **6.1 to 6.1e, 6.2 to 6.2d, 6.3, 6.3b and 6.4 to 6.4c done.** Updated after every task.
+Current state (2026-12-28): **Phase 6 closed.** One item (`transient_spike` ending with no action) moved to Phase 7. Updated after every task.
 
 ## What Phase 6 is for
 Phase 5 made the agents work. Phase 6 makes them safe to run against a real system: they can only do what they
@@ -263,4 +263,16 @@ The first pass found two real problems:
 The second pass: 5 of 6. Each group (easy, latency, errors) resolved with one approved, audited execution and
 verified recovery; `bad_input_batch` escalated; an incident paused by a person stayed still for 60 s and then
 continued. Left: `transient_spike`.
+
+## Closing Phase 6
+`transient_spike` is the hardest case: while investigating, a passing burst of traffic looks just like a limit
+that is too low. One run got it right, one did not (the previous run's fix showed up as a recent change to the
+limit, which the v2 prompt read as "not usual"). Since every prompt change so far was tuned on a single run, you
+moved this one to Phase 7 (decision 66), where it can be tuned on the validation split's many recorded bursts.
+Verification prompt v2 (judge the latest values, not the 10-minute window that still contains the incident) is
+added but not yet tried live; both v2 prompts are provisional until task 7.2r.
+
+Everything Phase 6 is about is proven on the live stack: approval through the API, one audited execution per
+approval, verified recovery in every group, bad data escalated, a wrong proposal rejected with nothing run, and a
+person's pause and resume.
 

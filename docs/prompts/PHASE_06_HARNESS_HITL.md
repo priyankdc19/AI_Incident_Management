@@ -103,7 +103,8 @@
 
 ## Success criteria (all must be true to close the phase)
 - End-to-end live runs: one fault per group (easy, latency, errors) goes fault → diagnosis → approval via API → fix →
-  verification → resolved; `bad_input_batch` ends `escalated` and `transient_spike` ends `closed_no_action`.
+  verification → resolved; `bad_input_batch` ends `escalated`. (`transient_spike` ending `closed_no_action` moved to
+  Phase 7 by the owner on 2026-12-28, decision 66: it is proposal accuracy, to be tuned on the validation split.)
 - Every kind of pause (model, tool server, budget, step limit, approval, manual, crash) resumes from its last saved
   step without repeating finished work.
 - All negative tests pass; zero unaudited actions; STATUS.md updated.
@@ -124,5 +125,5 @@
 - [x] 6.4 Paused status with reason and resume rule; every investigation turn its own checkpointed step
 - [x] 6.4b API resumes queued, running and due paused incidents; pause, resume and continue endpoints; stale-evidence note
 - [x] 6.4c Tests for each kind of stop (model, tool server, budget, step limit, manual, API killed)
-- [ ] Live end-to-end runs: one per group resolved; escalate and no-action cases end correctly; one incident paused and resumed
-- [ ] `.\tasks.ps1 check` passes; STATUS.md updated; one-line log entry added
+- [x] Live end-to-end runs: one per group resolved; escalate case ends correctly; one incident paused and resumed (`docs/phase6_live_results.md`; no-action case moved to Phase 7, decision 66)
+- [x] `.\tasks.ps1 check` passes; STATUS.md updated; one-line log entry added
