@@ -1,7 +1,13 @@
 """Verification: fresh measurements after the proposal, judged by the model. In replay there is
 nothing after the recording, so recovery is reported as not observed and no model is called.
+
+Live, the incident's alert is computed over a window of minutes, so it cannot clear the moment a
+fix lands. Verification first waits for it to stop firing (checked every `poll_s`, at most
+`wait_s`), then measures and judges (decision 63).
 """
 
+import time
+from collections.abc import Callable
 from typing import Any
 
 from langchain_core.language_models import BaseChatModel
@@ -10,6 +16,7 @@ from pydantic import BaseModel, Field
 from incidentpilot.agents.common import alert_block, gave_up
 from incidentpilot.agents.prompting import compact, fence, system_prompt
 from incidentpilot.agents.structured import ask
+from incidentpilot.agents.tools import ToolResult
 from incidentpilot.harness.audit import AuditLog
 from incidentpilot.harness.gate import StepTools, Tools
 from incidentpilot.harness.injection import flag_events
@@ -32,8 +39,12 @@ class VerificationAgent:
         tools: Tools,
         audit: AuditLog,
         policy: CallPolicy | None = None,
+        wait_s: float = 0.0,
+        poll_s: float = 30.0,
+        sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self.model, self.tools = model, StepTools(tools, "verification", audit, policy)
+        self.wait_s, self.poll_s, self.sleep = wait_s, poll_s, sleep
         self.system = system_prompt("verification", VERSION, Judgement)
         if self.tools.mode == "live":
             self.tools.specs()
@@ -42,13 +53,14 @@ class VerificationAgent:
         if self.tools.mode == "replay":
             summary = "replay: the recording ends at the alert, so recovery cannot be observed"
             return {"verification": Verification(recovered=False, observed=False, summary=summary)}
+        alerts, waited = self._alerts_after_wait(state.alert.name)
         fresh = []
-        checks = [
-            ("get_active_alerts", {}),
-            ("get_service_metrics", {"service": state.alert.service}),
+        results = [
+            ("get_active_alerts", {}, alerts),
+            ("get_service_metrics", {"service": state.alert.service}, None),
         ]
-        for number, (tool, args) in enumerate(checks, start=len(state.evidence) + 1):
-            result = self.tools.call(tool, args)
+        for number, (tool, args, result) in enumerate(results, start=len(state.evidence) + 1):
+            result = result or self.tools.call(tool, args)
             fresh.append(
                 Evidence(
                     id=f"ev-{number}",
@@ -64,6 +76,7 @@ class VerificationAgent:
         parts = [
             alert_block(state),
             "## Proposal\n" + fence("proposal", compact(proposal)),
+            f"Measured {waited:.0f} s after the proposal.",
             "## Fresh measurements\n"
             + "\n".join(f"{e.id}\n" + fence(e.tool, compact(e.data)) for e in fresh),
         ]
@@ -92,3 +105,17 @@ class VerificationAgent:
         if timeline:
             update["timeline"] = timeline
         return update
+
+    def _alerts_after_wait(self, name: str) -> tuple[ToolResult, float]:
+        """The active alerts once `name` no longer fires, or when the wait is over."""
+        waited = 0.0
+        while True:
+            result = self.tools.call("get_active_alerts", {})
+            firing = result.ok and any(
+                a.get("name") == name and a.get("state") == "firing"
+                for a in result.data.get("alerts", [])
+            )
+            if not firing or waited >= self.wait_s:
+                return result, waited
+            self.sleep(self.poll_s)
+            waited += self.poll_s

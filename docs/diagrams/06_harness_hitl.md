@@ -87,7 +87,7 @@ stateDiagram-v2
 
 ## 4. Approve, execute, verify
 
-Built (6.2 to 6.2c). The token is HMAC-SHA256 over the bound fields with `APPROVAL_SIGNING_KEY`; the audit log
+Built (6.2 to 6.2c; the wait before verifying added in the live runs). The token is HMAC-SHA256 over the bound fields with `APPROVAL_SIGNING_KEY`; the audit log
 stores it as `<redacted>`.
 
 ```mermaid
@@ -118,7 +118,11 @@ sequenceDiagram
         L-->>R: first result, nothing run
     end
     R-->>G: result
-    G->>G: record consumed (once sent, whatever the answer), then verify with independent queries
+    G->>G: record consumed (once sent, whatever the answer)
+    loop every 30 s, at most 10 min (decision 63)
+        G->>G: get_active_alerts (metrics MCP): is the incident's alert still firing?
+    end
+    G->>G: verify: fresh metrics, judged by the model with the time since the fix
 ```
 
 ## 5. What the remediation server can reach (6.3b)

@@ -89,6 +89,7 @@
 - [ ] 7.1b Trace id stored on the incident record
 - [ ] 7.2 Offline eval runner for dev / validation / test
 - [ ] 7.2b All metrics computed; JSON + Markdown reports; scores in Langfuse
+- [ ] 7.2r Compare remediation prompt v1 and the provisional v2 on validation (decision 64); keep v2 only if it is at least as good, else return to v1 and re-check the Phase 6 live results
 - [ ] 7.2c Approval compliance = 100%
 - [ ] 7.2d Dev baseline recorded and thresholds written into `docs/SPEC.md`
 - [ ] 7.2e Repeats, Wilson intervals, per-fault/group results, held-out fault separate

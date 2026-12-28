@@ -24,6 +24,9 @@ class WorkflowSettings(BaseSettings):
     harness_tool_retries: int = Field(default=2, ge=0)
     harness_result_max_chars: int = Field(default=16_000, ge=1_000)
     approval_ttl_minutes: float = Field(default=15, gt=0)
+    # verification waits for the incident's alert to stop firing before it judges (decision 63)
+    verify_wait_s: float = Field(default=600.0, ge=0)
+    verify_poll_s: float = Field(default=30.0, gt=0)
     # pauses (decision 51): how often the API looks for due ones, and how old an incident left
     # unfinished by a stop may be to continue by itself
     resume_poll_s: float = Field(default=30.0, gt=0)

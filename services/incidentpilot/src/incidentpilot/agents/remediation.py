@@ -14,7 +14,7 @@ from incidentpilot.harness.gate import StepTools, Tools
 from incidentpilot.harness.policy import CallPolicy
 from incidentpilot.workflow.state import IncidentState, RemediationProposal
 
-VERSION = "v1"
+VERSION = "v2"
 
 
 class RemediationAgent:

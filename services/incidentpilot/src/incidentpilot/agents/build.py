@@ -63,6 +63,8 @@ def build_agents(
             settings.approval_signing_key.get_secret_value(),
             replace(policy, timeout_s=settings.harness_execute_timeout_s),
         ),
-        verify=VerificationAgent(model, tools, audit, policy),
+        verify=VerificationAgent(
+            model, tools, audit, policy, settings.verify_wait_s, settings.verify_poll_s
+        ),
         report=report,
     )

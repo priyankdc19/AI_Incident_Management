@@ -246,3 +246,21 @@ person (an interrupt) runs again from its start when the answer arrives; it reop
 To make this testable, the runner takes the function that builds the graph as a parameter; the API passes nothing
 and gets the live graph.
 
+## The live runs
+`scripts/phase6_live_runs.py` runs six real faults through Alertmanager, the API, a person's approval (played by
+the script: it approves only the fault controller's expected action), the remediation server and verification.
+Results are in `docs/phase6_live_results.md`.
+
+The first pass found two real problems:
+- **Verification judged too early.** It measured 4 seconds after the fix, but alerts are computed over several
+  minutes, so they were still firing. Now it checks every 30 seconds until the incident's alert stops, for at
+  most 10 minutes, and only then judges (decision 63).
+- **Remediation was too cautious.** Three incidents were diagnosed correctly and still handed to a person. Prompt
+  v2 says your approval is the safety check, allows a moderate number inside the catalog bounds, and says when
+  a passing burst needs no action (decision 64). The project rule is that a new prompt version must first be
+  compared on the validation split; you allowed an exception, so v2 is provisional until task 7.2r compares it.
+
+The second pass: 5 of 6. Each group (easy, latency, errors) resolved with one approved, audited execution and
+verified recovery; `bad_input_batch` escalated; an incident paused by a person stayed still for 60 s and then
+continued. Left: `transient_spike`.
+

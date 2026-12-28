@@ -364,6 +364,41 @@ def test_verification_live_judges_fresh_measurements() -> None:
     assert [e.id for e in update["evidence"]] == ["ev-3", "ev-4"]
 
 
+class ClearingAlerts(FakeTools):
+    """The incident's alert fires for the first `firing` checks, then clears."""
+
+    def __init__(self, firing: int) -> None:
+        super().__init__("live")
+        self.firing = firing
+
+    def call(self, tool: str, args: dict[str, Any], timeout_s: float | None = None) -> ToolResult:
+        if tool != "get_active_alerts":
+            return super().call(tool, args, timeout_s)
+        self.called.append(tool)
+        state = "firing" if self.firing > 0 else "inactive"
+        self.firing -= 1
+        return ToolResult(True, {"alerts": [{"name": "ApiHighLatency", "state": state}]})
+
+
+@pytest.mark.parametrize(("firing", "sleeps"), [(2, [30.0, 30.0]), (99, [30.0] * 4)])
+def test_verification_waits_for_the_alert_to_clear_within_a_limit(
+    firing: int, sleeps: list[float]
+) -> None:
+    model = ScriptedModel(replies=[_json({"recovered": True, "summary": "cleared"})])
+    tools = ClearingAlerts(firing)
+    slept: list[float] = []
+    agent = VerificationAgent(
+        model, cast(McpTools, tools), MemoryAuditLog(), wait_s=120, poll_s=30, sleep=slept.append
+    )
+    update = agent(_diagnosed())
+    assert slept == sleeps
+    checks = len(sleeps) + 1
+    assert tools.called == ["get_active_alerts"] * checks + ["get_service_metrics"]
+    # only the last check is evidence, and the model is told how long after the proposal it is
+    assert [e.tool for e in update["evidence"]] == ["get_active_alerts", "get_service_metrics"]
+    assert f"Measured {30 * len(sleeps)} s after the proposal." in model.seen[0][-1].content
+
+
 class FakeRetriever:
     def __init__(self) -> None:
         self.contexts: list[IncidentContext] = []

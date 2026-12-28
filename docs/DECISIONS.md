@@ -642,3 +642,25 @@ Each entry: date · decision · why · alternatives considered.
     reasoning. Alternatives: resume every unfinished incident on start whatever its age (an old one would spend
     model budget on an alert that is over), a scheduler library (one thread and one query are enough here).
 
+63. **2026-12-28 · Verification waits for the alert to clear.** The first live execution (Phase 6 runs) fixed the
+    fault, but verification measured 4 s later, while the alert, computed over a window of minutes, still fired,
+    and the incident was escalated as not recovered. Verification now checks `get_active_alerts` every
+    `VERIFY_POLL_S` (30 s) until the incident's alert no longer fires or `VERIFY_WAIT_S` (600 s) has passed, then
+    measures and lets the model judge, telling it how long after the proposal it measured. Only the last alert
+    check is kept as evidence. The same applies after `no_action_monitor`, where the alert must clear by itself.
+    Ten minutes covers the 7 minutes alerts need to clear after a revert (DATASETS 6.1). The wait is inside the
+    verify step: a stop during it re-runs verify, which only reads. Alternatives: a fixed sleep (too long for fast
+    recoveries, too short for slow ones), judging at once and re-verifying later (a second step and state for
+    the same question).
+64. **2026-12-28 · Remediation prompt v2, before Phase 7.** In the Phase 6 live runs three of six incidents were
+    diagnosed correctly (confidence 0.85-0.92) and still handed to a person: the v1 rule "never invent parameter
+    values" stopped a number being chosen when the evidence held none, a fallback switch was judged "not proven
+    safe", and a passing traffic burst got no `no_action_monitor`. v2 says the person's approval is the safety
+    check, allows a moderate number inside the catalog bounds (names and ids still only from evidence), counts
+    working around a failing dependency as a fix, and says when a burst calls for no action. It names no fault.
+    **v2 is provisional:** SPEC requires a validation-split comparison for a new prompt version, and there is no
+    evaluation runner before Phase 7. The owner accepted this exception (2026-12-28) for the Phase 6 live runs,
+    which are not evaluation data; the test split is untouched. Task 7.2r compares v1 and v2 on validation as the
+    first use of the runner; if v2 is worse, remediation goes back to v1 and the Phase 6 live results are
+    checked again. v1 stays in the repo. Alternatives: re-run until the model happened to propose a change (proves nothing), move the
+    criterion to Phase 7 (leaves approval and execution unproven on the live stack).
