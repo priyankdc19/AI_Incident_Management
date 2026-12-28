@@ -1,7 +1,7 @@
 # STATUS — IncidentPilot AI
 
 **Current phase:** Phase 6 — Harness + human-in-the-loop
-**Next task:** 6.4c Tests for each kind of stop (model, tool server, budget, step limit, manual, API killed) (`PHASE_06_HARNESS_HITL.md`, decision 51).
+**Next task:** Live end-to-end runs: one fault per group resolved through approval; `bad_input_batch` escalated; `transient_spike` closed with no action; one incident paused and resumed (`PHASE_06_HARNESS_HITL.md`).
 
 **Blockers:** none.
 
@@ -27,7 +27,7 @@ Estimates for Phases 2–9 were revised on 2026-12-18 (see log); the phase files
 - [x] **Phase 3 — Fault campaign + datasets** (1 day + about 20 h of machine time over 2–3 nights; the pilot measured about 38 h) · `PHASE_03_DATASETS.md` — done 2026-12-23; dataset release `dataset-v1`
 - [x] **Phase 4 — MCP servers + Agentic RAG** (1 day) · `PHASE_04_MCP_RAG.md` — done 2026-12-24
 - [x] **Phase 5 — LangGraph agents + memory** (1–2 days; prompt tuning) · `PHASE_05_AGENTS_MEMORY.md` — done 2026-12-24
-- [ ] **Phase 6 — Harness + human-in-the-loop** (3 days; about 26 h of work) · `PHASE_06_HARNESS_HITL.md` — 6.1 to 6.1e, 6.2 to 6.2d, 6.3, 6.3b, 6.4, 6.4b done
+- [ ] **Phase 6 — Harness + human-in-the-loop** (3 days; about 26 h of work) · `PHASE_06_HARNESS_HITL.md` — 6.1 to 6.1e, 6.2 to 6.2d, 6.3, 6.3b, 6.4 to 6.4c done
 - [ ] **Phase 7 — Evaluation + Langfuse** (1–2 days + evaluation run time) · `PHASE_07_EVALUATION.md`
 - [ ] **Phase 8 — React dashboard + demo** (1 day) · `PHASE_08_DASHBOARD_DEMO.md`
 - [ ] **Phase 9 — Improvement agent (optional)** (1 day) · `PHASE_09_IMPROVEMENT_AGENT.md`
@@ -86,3 +86,4 @@ Estimates for Phases 2–9 were revised on 2026-12-18 (see log); the phase files
 - 2026-12-27 — 6.3b done: a valid token cannot restart anything outside api and worker (the parameters are refused before any request); only the fault controller mounts the Docker socket and no service is privileged (compose); the remediation server has no Docker client or subprocess, and the running container has no socket and no `docker` module; each key goes only to its own target; the real demo admin API refuses to end an idle reporting-role session and the session stays open.
 - 2026-12-27 — 6.4 done: a live incident that cannot take its next step pauses instead of being handed over: the harness raises the pause before the step (tool server unreachable, model down, rate-limited or out of its daily budget, step limit, incident budget), so the checkpoint ends at the last finished step; the incident row gets `paused` with kind, reason, resume time (back-off 1/5/15/30 min, daily reset, or a person) and a back-off count; pauses and resumes are audited; a person's allowance adds another step and cost budget. Each investigation turn is its own checkpointed step (resumed mid-round, finished turns are not run again). Replays still hand over. Fix found: injection flag notes counted as steps (decision 61).
 - 2026-12-27 — 6.4b done: on start the API pauses incidents the last stop left queued or running (`crash`; recent ones due at once, older than 24 h wait for a person); a thread continues due pauses every 30 s; `POST /incidents/{id}/pause` (taken before the next step), `/resume` and `/continue` (`allow_more` adds an allowance, `hand_over` goes to escalate without running the step), each audited; an incident that never reached a checkpoint starts from its stored alert; a stop of 10 min or more adds a timeline note and tells diagnosis the evidence may be out of date. Checked on the live stack: the stuck `inc-cd72e0d74958` (3 days old) was paused for a person, audited, no model call (decision 62).
+- 2026-12-28 — 6.4c done: one end-to-end test per kind of stop through the real runner, API routes, resume loop, incidents table, checkpoints, approvals and audit log on Postgres, with scripted agents: a model outage backs off 1 then 5 min and resolves after approval; a tool server outage continues at investigate; a spent budget and the step limit never resume by themselves (`resume` refused, `continue` allows more or hands over); a person's pause is taken after the step under way; an API killed mid-step leaves a running and a queued incident that pause as `crash` on start and both continue. Each counts agent calls (no finished step runs twice) and checks the audit trail. The runner now takes the graph builder as a parameter (the live one by default).

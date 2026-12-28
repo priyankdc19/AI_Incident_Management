@@ -1,6 +1,6 @@
 # Phase 6 reading summary: harness and human approval (for Priyank)
 
-Current state (2026-12-25): **6.1 to 6.1e, 6.2 to 6.2d, 6.3, 6.3b, 6.4 and 6.4b done.** Updated after every task.
+Current state (2026-12-28): **6.1 to 6.1e, 6.2 to 6.2d, 6.3, 6.3b and 6.4 to 6.4c done.** Updated after every task.
 
 ## What Phase 6 is for
 Phase 5 made the agents work. Phase 6 makes them safe to run against a real system: they can only do what they
@@ -222,4 +222,27 @@ Each of these is written to the audit log with your name.
 
 **Stale evidence.** If an incident was stopped for 10 minutes or more, the timeline says so and diagnosis is told
 that the earlier evidence may no longer describe the system, so it can ask for fresh checks.
+
+## 6.4c Testing each kind of stop
+`tests/test_incidentpilot_stops.py` has one test per kind of stop. Everything is real except the agents: the API
+routes, the runner, the resume loop, the start-up recovery, and the incidents, checkpoint, approval and audit
+tables on a throwaway Postgres schema. The agents are scripted so they count their calls and fail when told to,
+which means the tests need no model, no MCP server and no internet.
+
+What each test shows:
+- **Model down twice:** paused, not due before 1 minute, then not due before 5 minutes, then it continues and
+  resolves after approval.
+- **Tool server down:** paused, and it continues at investigate with the earlier triage kept.
+- **Budget spent / step limit:** never due by itself; `resume` is refused; `continue` allows more, or hands over
+  (the incident goes straight to the report as escalated).
+- **Pause pressed while a step runs:** that step finishes, the next one does not start; `resume` continues.
+- **API killed mid-step:** the running incident and a queued one both pause as `crash` when the API starts again,
+  and both continue: the first at the step it was killed in, the second from its stored alert.
+
+Every test counts agent calls to prove no finished step ran twice, and reads the audit rows for each pause and
+resume. One thing to know: the approval step does run twice, by design. In LangGraph, a node that waits for a
+person (an interrupt) runs again from its start when the answer arrives; it reopens the same approval record.
+
+To make this testable, the runner takes the function that builds the graph as a parameter; the API passes nothing
+and gets the live graph.
 

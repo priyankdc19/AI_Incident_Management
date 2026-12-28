@@ -134,7 +134,7 @@ flowchart LR
     R -.->|"refused: any other service,<br/>a path in the name"| X["nothing sent"]
 ```
 
-## 6. Pause and resume (6.4, 6.4b)
+## 6. Pause and resume (6.4 to 6.4c)
 
 An incident that stops for any reason pauses with its progress saved, and later continues from its last saved
 step. Automatic rules handle temporary problems; a person decides when a limit is reached (decision 51). Built in
@@ -169,3 +169,33 @@ flowchart TD
 ```
 
 Every pause and resume is written to the audit log; a paused incident never continues silently.
+
+## 7. How each kind of stop is tested (6.4c)
+
+One test per kind of stop runs the real pieces on a throwaway Postgres schema; only the agents are scripted
+(they count their calls and fail on cue), so no model or MCP server is needed. Each test checks the incident
+does not continue before its rule allows, continues it the way the API would, and checks that no finished step
+ran twice and that the audit log holds each pause and resume.
+
+```mermaid
+flowchart LR
+    subgraph REAL["real, on Postgres"]
+        API["API routes<br/>alerts, pause, resume,<br/>continue, approvals"]
+        RUN["runner<br/>(run_live)"]
+        LOOP["resume loop and<br/>start-up recovery"]
+        DB[("incidents, checkpoints,<br/>approvals, audit log")]
+    end
+    SCRIPT["scripted agents<br/>count calls, fail on cue"]
+    API --> RUN
+    LOOP --> RUN
+    RUN --> SCRIPT
+    RUN --> DB
+    API --> DB
+    LOOP --> DB
+    SCRIPT -. "model down x2" .-> T1["back-off 1, then 5 min;<br/>resolved after approval"]
+    SCRIPT -. "tool server down" .-> T2["continues at investigate"]
+    SCRIPT -. "budget spent" .-> T3["waits; continue allow_more"]
+    SCRIPT -. "step limit" .-> T4["waits; continue hand_over"]
+    SCRIPT -. "pause pressed mid-step" .-> T5["step finishes, pauses;<br/>resume"]
+    SCRIPT -. "process killed" .-> T6["running and queued<br/>pause as crash, both continue"]
+```
