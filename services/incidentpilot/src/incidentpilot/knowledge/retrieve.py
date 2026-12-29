@@ -12,6 +12,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ValidationError
 
+from incidentpilot import tracing
 from incidentpilot.knowledge.store import Filters, QdrantStore
 from incidentpilot.llm import ChatResult, LLMClient
 from incidentpilot.untrusted import escape
@@ -167,6 +168,18 @@ class Retriever:
         """`plain`: the context as one query, no filter, no model. `filtered`: plus the service
         filter. `rewritten`: plus model-written queries. `agentic`: plus the sufficiency check, a
         second search when needed, and a cited answer. The modes exist for the recall comparison."""
+        asked = {"alert": context.alert, "service": context.service, "mode": mode}
+        with tracing.span("retrieve", "retriever", input=asked) as span:
+            knowledge = self._retrieve(context, mode)
+            hits = [{"citation": h.citation, "score": h.score} for h in knowledge.history]
+            hits += [{"citation": h.citation, "score": h.score} for h in knowledge.runbook]
+            span.update(
+                output={"queries": knowledge.queries, "hits": hits, "cited": knowledge.citations},
+                metadata={"rounds": knowledge.rounds, "enough": knowledge.enough},
+            )
+            return knowledge
+
+    def _retrieve(self, context: IncidentContext, mode: Mode) -> Knowledge:
         usage = Usage()
         fenced = _fence(context)
         queries = [f"{context.alert} {context.summary} " + " ".join(context.evidence)]

@@ -16,9 +16,11 @@ from typing import Any, Protocol
 
 from incident_catalog import ActionKind
 from langgraph.checkpoint.base import BaseCheckpointSaver
+from langgraph.errors import GraphInterrupt
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 
+from incidentpilot import tracing
 from incidentpilot.harness.limits import Limits
 from incidentpilot.harness.pause import PausedError, model_stop
 from incidentpilot.harness.policy import ToolUnavailableError
@@ -53,6 +55,32 @@ class Agents:
     execute: Node
     verify: Node
     report: Node
+
+
+def _traced(name: str, node: Node) -> Node:
+    """Run a node in its own trace span. Waiting for a person and a pause end the span as what
+    they are, not as errors; any other exception is recorded as one."""
+
+    def run(state: IncidentState) -> dict[str, Any]:
+        stopped: GraphInterrupt | PausedError | None = None
+        with tracing.span(name, "agent") as span:
+            try:
+                update = node(state)
+            except GraphInterrupt as waiting:
+                stopped = waiting
+                span.update(output="waiting for a person")
+            except PausedError as pause:
+                stopped = pause
+                span.update(output=f"paused ({pause.kind})", status_message=pause.reason)
+                span.update(level="WARNING")
+            else:
+                notes = [e.note for e in update.get("timeline", []) if e.note]
+                span.update(output={"changed": sorted(update), "notes": notes})
+        if stopped is not None:
+            raise stopped
+        return update
+
+    return run
 
 
 def _timed(name: str, node: Node) -> Node:
@@ -248,20 +276,21 @@ def build_graph(
     limits = Limits.from_settings(settings)
 
     def step(name: str, node: Node) -> Node:
-        return _timed(name, _guarded(name, node, limits, pause_requested))
+        return _timed(name, _traced(name, _guarded(name, node, limits, pause_requested)))
 
     graph = StateGraph(IncidentState)
     graph.add_node("triage", step("triage", agents.triage))
     investigate = _investigate(agents.investigate)
-    graph.add_node("investigate", _guarded("investigate", investigate, limits, pause_requested))
+    guarded = _guarded("investigate", investigate, limits, pause_requested)
+    graph.add_node("investigate", _traced("investigate", guarded))
     graph.add_node("retrieve_knowledge", step("retrieve_knowledge", agents.retrieve_knowledge))
     graph.add_node("diagnose", step("diagnose", agents.diagnose))
     graph.add_node("propose_remediation", step("propose_remediation", agents.propose_remediation))
     graph.add_node("approval", step("approval", agents.approval))
     graph.add_node("execute", step("execute", agents.execute))
-    graph.add_node("verify", _timed("verify", _verify(agents.verify)))
-    graph.add_node("escalate", _timed("escalate", escalate))
-    graph.add_node("report", _timed("report", agents.report))
+    graph.add_node("verify", _timed("verify", _traced("verify", _verify(agents.verify))))
+    graph.add_node("escalate", _timed("escalate", _traced("escalate", escalate)))
+    graph.add_node("report", _timed("report", _traced("report", agents.report)))
 
     graph.add_edge(START, "triage")
     graph.add_conditional_edges(
@@ -290,7 +319,7 @@ def build_graph(
     if remember is None:
         graph.add_edge("report", END)
     else:
-        graph.add_node("remember", _timed("remember", remember))
+        graph.add_node("remember", _timed("remember", _traced("remember", remember)))
         graph.add_edge("report", "remember")
         graph.add_edge("remember", END)
     # Every investigation turn is a graph step, so one run takes more than LangGraph's default of

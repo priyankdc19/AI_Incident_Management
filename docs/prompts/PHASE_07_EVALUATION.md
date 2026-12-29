@@ -86,9 +86,9 @@
   on validation.
 
 ## Checklist
-- [ ] Read AGENTS.md, MASTER_PROMPT.md, STATUS.md; confirm Phase 6 is closed
-- [ ] 7.1 Langfuse traces per incident (agents, LLM, MCP, retrieval, tokens, cost)
-- [ ] 7.1b Trace id stored on the incident record
+- [x] Read AGENTS.md, MASTER_PROMPT.md, STATUS.md; confirm Phase 6 is closed
+- [x] 7.1 Langfuse traces per incident (agents, LLM, MCP, retrieval, tokens, cost)
+- [x] 7.1b Trace id stored on the incident record
 - [ ] 7.2 Offline eval runner for dev / validation / test
 - [ ] 7.2b All metrics computed; JSON + Markdown reports; scores in Langfuse
 - [ ] 7.2r Compare the provisional prompt v2 of remediation and of verification with their v1 on validation (decisions 64, 65); keep each v2 only if it is at least as good, else return to v1 and re-check the Phase 6 live results

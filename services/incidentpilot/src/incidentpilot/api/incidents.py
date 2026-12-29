@@ -36,7 +36,9 @@ ALTER TABLE incidents ADD COLUMN IF NOT EXISTS pauses integer NOT NULL DEFAULT 0
 -- the alert itself, so an incident that never started can start after a restart, and a pause
 -- a person asked for, taken before the next step (no semicolons in comments: setup splits on them)
 ALTER TABLE incidents ADD COLUMN IF NOT EXISTS alert_json jsonb;
-ALTER TABLE incidents ADD COLUMN IF NOT EXISTS pause_requested text
+ALTER TABLE incidents ADD COLUMN IF NOT EXISTS pause_requested text;
+-- the Langfuse trace of the incident (decision 67)
+ALTER TABLE incidents ADD COLUMN IF NOT EXISTS trace_id text
 """
 
 
@@ -52,6 +54,7 @@ class IncidentRow(BaseModel):
     pause_reason: str | None = None
     resume_at: datetime | None = None
     pauses: int = 0
+    trace_id: str | None = None
 
 
 def setup(conn: Connection[Any]) -> None:
@@ -158,10 +161,17 @@ def unfinished(conn: Connection[Any]) -> list[IncidentRow]:
     """Incidents that were queued or running when the API stopped."""
     rows = conn.execute(
         "SELECT incident_id, alert, service, received_at, status, outcome, error, "
-        "pause_kind, pause_reason, resume_at, pauses "
-        "FROM incidents WHERE status IN ('queued', 'running') ORDER BY received_at",
+        "pause_kind, pause_reason, resume_at, pauses, trace_id "
+        "FROM incidents "
+        "WHERE status IN ('queued', 'running') ORDER BY received_at",
     ).fetchall()
     return [IncidentRow(**r) for r in rows]
+
+
+def set_trace(conn: Connection[Any], incident_id: str, trace_id: str) -> None:
+    conn.execute(
+        "UPDATE incidents SET trace_id = %s WHERE incident_id = %s", (trace_id, incident_id)
+    )
 
 
 def alert_of(conn: Connection[Any], incident_id: str) -> Alert | None:
@@ -184,7 +194,7 @@ def take_for_resume(conn: Connection[Any], incident_id: str) -> bool:
 def recent(conn: Connection[Any], limit: int = 100) -> list[IncidentRow]:
     rows = conn.execute(
         "SELECT incident_id, alert, service, received_at, status, outcome, error, "
-        "pause_kind, pause_reason, resume_at, pauses "
+        "pause_kind, pause_reason, resume_at, pauses, trace_id "
         "FROM incidents ORDER BY received_at DESC LIMIT %s",
         (limit,),
     ).fetchall()
@@ -194,7 +204,7 @@ def recent(conn: Connection[Any], limit: int = 100) -> list[IncidentRow]:
 def get(conn: Connection[Any], incident_id: str) -> IncidentRow | None:
     row = conn.execute(
         "SELECT incident_id, alert, service, received_at, status, outcome, error, "
-        "pause_kind, pause_reason, resume_at, pauses "
+        "pause_kind, pause_reason, resume_at, pauses, trace_id "
         "FROM incidents WHERE incident_id = %s",
         (incident_id,),
     ).fetchone()

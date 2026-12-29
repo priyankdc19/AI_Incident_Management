@@ -2,7 +2,7 @@
 
 import json
 from pathlib import Path
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
 import pytest
 
@@ -11,6 +11,9 @@ from incidentpilot.knowledge.retrieve import PAST, Hit, IncidentContext, Retriev
 from incidentpilot.knowledge.runbooks import load
 from incidentpilot.knowledge.store import Filters, QdrantStore, ScoredPayload, _filter
 from incidentpilot.llm import ChatResult, EmbeddingResult, LLMClient
+
+if TYPE_CHECKING:
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
 CONTEXT = IncidentContext(
     alert="ApiHighLatency",
@@ -185,3 +188,18 @@ def test_rank_fusion_keeps_what_several_queries_agree_on() -> None:
     second = [_hit("b", 0.70), _hit("c", 0.69), _hit("a", 0.60)]
     outlier = [_hit("z", 0.95)]  # one query's top score must not win on its own
     assert [h.doc_id for h in fuse([first, second, outlier])] == ["b", "a", "c", "z"]
+
+
+def test_a_retrieval_is_one_retriever_span_with_its_hits(spans: "InMemorySpanExporter") -> None:
+    from incidentpilot import tracing
+
+    with tracing.incident("inc-1", "live"):
+        knowledge = _retriever(FakeLLM(_replies())).retrieve(CONTEXT, "agentic")
+    tracing.flush()
+    [span] = [s for s in spans.get_finished_spans() if s.name == "retrieve"]
+    attributes = span.attributes or {}
+    assert attributes["langfuse.observation.type"] == "retriever"
+    output = json.loads(str(attributes["langfuse.observation.output"]))
+    assert output["queries"] == knowledge.queries
+    assert len(output["hits"]) == len(knowledge.history) + len(knowledge.runbook)
+    assert output["cited"] == knowledge.citations

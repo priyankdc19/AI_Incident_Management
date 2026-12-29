@@ -9,6 +9,7 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 from pydantic import BaseModel, ValidationError
 
+from incidentpilot import tracing
 from incidentpilot.llm import json_mode, usage
 from incidentpilot.workflow.state import LLMCall
 
@@ -58,12 +59,13 @@ def ask[T: BaseModel](
     bound = json_mode(model)
     for _ in range(2):
         start = time.perf_counter()
-        reply = bound.invoke(messages)
-        if not isinstance(reply, AIMessage):
-            raise TypeError(f"chat model returned {type(reply).__name__}")
-        answer.calls.append(
-            record(agent, version, reply, model_name(model), time.perf_counter() - start)
-        )
+        with tracing.generation(f"{agent} {version}", messages) as traced:
+            reply = bound.invoke(messages)
+            if not isinstance(reply, AIMessage):
+                raise TypeError(f"chat model returned {type(reply).__name__}")
+            call = record(agent, version, reply, model_name(model), time.perf_counter() - start)
+            traced.done(reply.text, call)
+        answer.calls.append(call)
         try:
             value = output.model_validate_json(reply.text)
             answer.problems = check(value) if check else []

@@ -1,6 +1,27 @@
-# Phase 7: evaluation and Langfuse (planned)
+# Phase 7: evaluation and Langfuse
 
-Drawn from `docs/prompts/PHASE_07_EVALUATION.md` and `docs/SPEC.md` 8. Redrawn when Phase 7 is built.
+Drawn from `docs/prompts/PHASE_07_EVALUATION.md` and `docs/SPEC.md` 8. Solid boxes are built; dashed ones are planned.
+
+## 0. One trace per incident (7.1, 7.1b)
+
+Built. Each run of an incident is a root span in the same trace, whose id is derived from the incident id and
+stored on the incident (decision 67). Spans are written by hand; `approval_token` is redacted before export.
+Tracing is off without both Langfuse keys, so tests and CI send nothing.
+
+```mermaid
+flowchart TD
+    INC["incident inc-...<br/>trace id = create_trace_id(seed=incident id)<br/>stored as incidents.trace_id"] --> R1["run 1: incident live<br/>(root span)"]
+    INC --> R2["run 2 after a pause or approval:<br/>incident live (root span, same trace)"]
+    R1 --> S1["step span (agent)<br/>triage, investigate, diagnose, ..."]
+    S1 --> G["generation<br/>prompt, reply, tokens,<br/>OpenRouter cost"]
+    S1 --> T["tool<br/>MCP call via the harness gate<br/>(token redacted, refusals too)"]
+    S1 --> RT["retriever<br/>queries, hits, citations"]
+    RT --> G2["generation<br/>rewrite, check, answer"]
+    R2 --> S2["step spans continue<br/>where run 1 stopped"]
+    S1 -. "pause or wait for approval:<br/>ended as such, not as an error" .-> R2
+    API["GET /incidents/{id}"] --> LINK["trace_url: Langfuse link"]
+```
+
 
 ## 1. The offline evaluation runner
 

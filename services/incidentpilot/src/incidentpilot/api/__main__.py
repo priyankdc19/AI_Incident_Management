@@ -14,7 +14,7 @@ from typing import Any
 import uvicorn
 from langgraph.types import Command
 
-from incidentpilot import memory
+from incidentpilot import memory, tracing
 from incidentpilot.api import incidents, recovery
 from incidentpilot.api.app import create_app
 from incidentpilot.api.runner import run_live
@@ -30,6 +30,7 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)
     settings = WorkflowSettings()
+    tracing.configure()
     connections = pool(settings)
     with connections.connection() as conn:
         incidents.setup(conn)
@@ -69,6 +70,7 @@ def main() -> None:
         stop.set()
         worker.shutdown(wait=False, cancel_futures=True)
         connections.close()
+        tracing.disable()  # sends what is still buffered
 
 
 if __name__ == "__main__":

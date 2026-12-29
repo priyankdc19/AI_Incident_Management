@@ -18,6 +18,7 @@ from psycopg.rows import DictRow
 from psycopg_pool import ConnectionPool
 from pydantic import BaseModel, Field
 
+from incidentpilot import tracing
 from incidentpilot.api import incidents
 from incidentpilot.api.incidents import IncidentRow
 from incidentpilot.api.runner import config
@@ -71,6 +72,8 @@ class ContinueIn(BaseModel):
 class IncidentDetail(BaseModel):
     incident: IncidentRow
     state: dict[str, Any] | None
+    # a link to the incident's Langfuse trace, when tracing is on
+    trace_url: str | None = None
 
 
 def create_app(
@@ -117,7 +120,8 @@ def create_app(
         if saved is not None:
             values = IncidentState.model_validate(saved.checkpoint["channel_values"])
             state = values.model_dump(mode="json")
-        return IncidentDetail(incident=row, state=state)
+        url = tracing.trace_url(row.trace_id) if row.trace_id else None
+        return IncidentDetail(incident=row, state=state, trace_url=url)
 
     @app.get("/approvals/pending")
     def pending_approvals() -> list[Approval]:

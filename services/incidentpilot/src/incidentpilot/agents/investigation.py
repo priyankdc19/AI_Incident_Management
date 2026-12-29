@@ -15,6 +15,7 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
 from pydantic import BaseModel, ValidationError
 
+from incidentpilot import tracing
 from incidentpilot.agents.common import alert_block, evidence_block
 from incidentpilot.agents.prompting import compact, fence, system_prompt
 from incidentpilot.agents.structured import model_name, record
@@ -105,11 +106,15 @@ class InvestigationAgent:
         the turn limit is reached; until then the turn is saved and the next one follows."""
         found = list(state.round_evidence)
         start = time.perf_counter()
-        reply = self.bound.invoke(self._messages(state))
-        if not isinstance(reply, AIMessage):
-            raise TypeError(f"chat model returned {type(reply).__name__}")
-        seconds = time.perf_counter() - start
-        call_record = record("investigation", VERSION, reply, model_name(self.model), seconds)
+        messages = self._messages(state)
+        with tracing.generation(f"investigation {VERSION}", messages) as traced:
+            reply = self.bound.invoke(messages)
+            if not isinstance(reply, AIMessage):
+                raise TypeError(f"chat model returned {type(reply).__name__}")
+            seconds = time.perf_counter() - start
+            call_record = record("investigation", VERSION, reply, model_name(self.model), seconds)
+            asked = [c["name"] for c in reply.tool_calls]
+            traced.done(reply.text or f"tool calls: {', '.join(asked)}", call_record)
         turn = InvestigationTurn(reply=reply.content if isinstance(reply.content, str) else "")
         notes: dict[str, str] | None = None
         for call in reply.tool_calls:

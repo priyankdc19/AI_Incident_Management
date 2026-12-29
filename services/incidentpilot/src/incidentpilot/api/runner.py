@@ -16,6 +16,7 @@ from psycopg import Connection
 from psycopg.rows import DictRow
 from psycopg_pool import ConnectionPool
 
+from incidentpilot import tracing
 from incidentpilot.agents.build import build_agents
 from incidentpilot.agents.diagnosis import STALE_MINUTES
 from incidentpilot.agents.tools import McpTools
@@ -126,7 +127,26 @@ def run_live(
 ) -> None:
     """Start an incident (`graph_input` is its first state), resume one waiting for approval
     (`Command(resume=<decision>)`) or continue a paused or interrupted one (`None`, with an
-    optional `change` to the state first), until it ends, waits for approval or pauses."""
+    optional `change` to the state first), until it ends, waits for approval or pauses.
+
+    Each run is a root span in the incident's one Langfuse trace, whose id goes on the incident."""
+    with tracing.incident(incident_id, "live") as trace:
+        if trace is not None:
+            with connections.connection() as conn:
+                incidents.set_trace(conn, incident_id, trace)
+        _drive(incident_id, graph_input, settings, connections, checkpointer, change, build)
+    tracing.flush()
+
+
+def _drive(
+    incident_id: str,
+    graph_input: IncidentState | Command[Any] | None,
+    settings: WorkflowSettings,
+    connections: Pool,
+    checkpointer: PostgresSaver,
+    change: dict[str, Any] | None,
+    build: BuildGraph,
+) -> None:
     with connections.connection() as conn:
         incidents.set_status(conn, incident_id, "running")
     audit = PostgresAuditLog(connections, incident_id, "live", settings.audit_schema)

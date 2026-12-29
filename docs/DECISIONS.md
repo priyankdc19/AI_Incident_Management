@@ -680,3 +680,20 @@ Each entry: date · decision · why · alternatives considered.
     split's many recorded bursts. Phase 6 closes on everything it owns, proven live: approval via the API, one
     audited execution per approval, verified recovery for each group, escalation of bad data, a rejected
     proposal running nothing, and a person's pause and resume. Alternative: a remediation v3 tuned on this run.
+67. **2026-12-29 · Langfuse traces written by hand, one trace per incident.** `langfuse` 5.3 (Python SDK on
+    OpenTelemetry). Each run of an incident (start, continue after a pause, resume after approval) is a root
+    span in one trace whose id is derived from the incident id (`create_trace_id(seed=incident_id)`), stored as
+    `incidents.trace_id` and linked from `GET /incidents/{id}`. Spans: every workflow step (`agent`; a pause and
+    a wait for approval end it as such, not as an error), every model call (`generation`, with the tokens and
+    the cost OpenRouter reports), every MCP call through the harness gate (`tool`, refusals and retries
+    included) and every retrieval (`retriever`). Written by hand, not with the LangChain callback the phase
+    notes suggest: the callback records tokens but not OpenRouter's per-call cost, and hand-written spans keep
+    one code path for all three model call sites. Tracing is on only when both keys are set and
+    `LANGFUSE_TRACING` is not false, so tests and CI send nothing; secret arguments (`approval_token`) are
+    redacted before export, by the gate and again by the client's mask. The trace link is built from the
+    public key, which current Langfuse keys make the project id, so reading an incident needs no request to
+    Langfuse. The environment variable is `LANGFUSE_BASE_URL` (SDK 5), replacing `LANGFUSE_HOST`. Reading
+    traces back uses `GET /api/public/v2/observations` (Langfuse Cloud removed `GET /api/public/traces` on
+    2026-11-16). Note: the free tier counts observations; a live `worker_paused` incident made 83 (22 steps,
+    23 model calls, 33 tool calls, 3 retrievals, 2 run roots), so evaluation runs may need
+    `LANGFUSE_TRACING=false` or sampling (decided in 7.2).

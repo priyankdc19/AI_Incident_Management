@@ -18,6 +18,8 @@ from langchain_openai import ChatOpenAI
 from pydantic import BaseModel, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from incidentpilot import tracing
+
 TIMEOUT_SECONDS = 60.0
 
 
@@ -136,6 +138,15 @@ class LLMClient:
             messages.insert(0, SystemMessage(system))
         model = json_mode(self._chat) if json_object else self._chat
         start = time.perf_counter()
+        with tracing.generation("knowledge", messages) as traced:
+            reply = self._invoke(model, messages)
+            result = usage(reply, self._settings.llm_model, time.perf_counter() - start)
+            traced.done(result.text, result)
+        return result
+
+    def _invoke(
+        self, model: Runnable[list[BaseMessage], BaseMessage], messages: list[BaseMessage]
+    ) -> AIMessage:
         try:
             reply = model.invoke(messages)
         except openai.APIStatusError as exc:
@@ -146,7 +157,7 @@ class LLMClient:
             raise LLMError("Unexpected chat response shape") from exc
         if not isinstance(reply, AIMessage):
             raise LLMError("Unexpected chat response shape")
-        return usage(reply, self._settings.llm_model, time.perf_counter() - start)
+        return reply
 
     def embed(self, text: str) -> EmbeddingResult:
         """Embed one string with the local Ollama embedding model."""

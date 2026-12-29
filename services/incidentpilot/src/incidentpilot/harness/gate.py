@@ -8,12 +8,14 @@ import time
 from dataclasses import replace
 from typing import Any, Protocol
 
+from incidentpilot import tracing
 from incidentpilot.agents.tools import Mode, ToolResult
 from incidentpilot.harness.allowlist import ALLOWED, CHANGES, SERVERS, Step
 from incidentpilot.harness.audit import AuditEntry, AuditLog, Outcome
 from incidentpilot.harness.injection import flags
 from incidentpilot.harness.policy import CallPolicy, ToolUnavailableError, cap
 from incidentpilot.harness.schema import ArgsCheck
+from incidentpilot.redact import redact
 
 logger = logging.getLogger(__name__)
 
@@ -26,11 +28,6 @@ class Tools(Protocol):
     def call(
         self, tool: str, args: dict[str, Any], timeout_s: float | None = None
     ) -> ToolResult: ...
-
-
-# arguments the audit log records only as present: a token is a credential, even a one-time one
-SECRET_ARGS = frozenset({"approval_token"})
-REDACTED = "<redacted>"
 
 
 class StepTools:
@@ -51,6 +48,14 @@ class StepTools:
         return [s for s in listed if s["function"]["name"] in self.allowed]
 
     def call(self, tool: str, args: dict[str, Any]) -> ToolResult:
+        with tracing.span(tool, "tool", input=redact(args), metadata={"step": self.step}) as span:
+            result = self._call(tool, args)
+            level = "DEFAULT" if result.ok else "WARNING"
+            meta = {"step": self.step, "ok": result.ok, "flags": list(result.flags)}
+            span.update(output=result.data, metadata=meta, level=level)
+            return result
+
+    def _call(self, tool: str, args: dict[str, Any]) -> ToolResult:
         if tool not in self.allowed:
             logger.warning("refused %s for step %s: not on its allowlist", tool, self.step)
             return self._refuse(tool, args, f"refused: {tool} is not allowed here")
@@ -101,7 +106,7 @@ class StepTools:
             action="tool_call",
             outcome=outcome,
             tool=tool,
-            args={k: REDACTED if k in SECRET_ARGS else v for k, v in args.items()},
+            args=redact(args),
             attempts=attempts,
             result=result or {},
             flags=found,

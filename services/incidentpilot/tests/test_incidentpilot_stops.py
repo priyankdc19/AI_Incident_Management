@@ -18,9 +18,10 @@ from fastapi.testclient import TestClient
 from incident_catalog import AUDIT_DDL
 from langgraph.checkpoint.postgres import PostgresSaver
 from langgraph.types import Command
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from psycopg import Connection
 
-from incidentpilot import memory
+from incidentpilot import memory, tracing
 from incidentpilot.agents.approval import ApprovalStep
 from incidentpilot.api import incidents, recovery, runner
 from incidentpilot.api.app import create_app
@@ -429,3 +430,47 @@ def test_a_killed_api_continues_its_running_and_queued_incidents_on_start(
             ("harness", "pause", "paused"),
             ("harness", "resume", "resumed"),
         ]
+
+
+def test_every_run_of_an_incident_is_traced_into_one_trace(
+    settings: WorkflowSettings, connections: Pool, spans: InMemorySpanExporter
+) -> None:
+    script = Script()
+    stack = _stack(settings, connections, script)
+    incident_id = stack.open()
+
+    def press_pause() -> None:
+        # straight in the table: the test client's own thread would disturb the trace context,
+        # which the real API (requests on other threads) does not
+        with connections.connection() as conn:
+            incidents.request_pause(conn, incident_id, "alice paused the incident")
+
+    script.during["investigate"] = press_pause
+    stack.start(incident_id)
+    stack.client.post(f"/incidents/{incident_id}/resume", json={"by": "alice"})
+    assert stack.row(incident_id).status == "awaiting_approval"
+
+    trace = tracing.trace_id(incident_id)
+    assert stack.row(incident_id).trace_id == trace
+    url = stack.client.get(f"/incidents/{incident_id}").json()["trace_url"]
+    assert url.endswith(f"/traces/{trace}")
+    finished = list(spans.get_finished_spans())
+    assert {format(s.context.trace_id, "032x") for s in finished} == {trace}
+    # a root's parent only carries the chosen trace id: it is not one of the recorded spans
+    ids = {s.context.span_id for s in finished}
+    roots = [s for s in finished if s.parent is None or s.parent.span_id not in ids]
+    assert [r.name for r in roots] == ["incident live", "incident live"]  # paused, resumed
+    root_ids = {r.context.span_id for r in roots}
+    steps = [s.name for s in finished if s.parent is not None and s.parent.span_id in root_ids]
+    # run 1: triage, investigate, then the pause before retrieve_knowledge; run 2 starts there
+    assert steps == [
+        "triage",
+        "investigate",
+        "retrieve_knowledge",
+        "retrieve_knowledge",
+        "diagnose",
+        "propose_remediation",
+        "approval",
+    ]
+    status = {s.name: s.status.status_code.name for s in finished}
+    assert "ERROR" not in status.values()  # a pause and a wait for approval are not errors
