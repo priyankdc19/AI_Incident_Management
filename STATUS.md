@@ -2,6 +2,11 @@
 
 **Current phase:** Phase 7 — Evaluation + Langfuse
 **Next task:** 7.2 Offline evaluation runner for dev / validation / test (`PHASE_07_EVALUATION.md`).
+**Before 7.2 (found 2026-12-29):** (1) the diagnosis writes only free text, but `docs/DATASETS.md` 4.1 scores
+root cause by a code from a closed list: add `root_cause_code` to the diagnosis (prompt v2; no v1 score exists to
+compare, record in a decision; check the code list passes the leak-word test). (2) Langfuse free tier: about 80
+observations per incident, so trace evaluation runs sampled (proposal: about 10% plus every failed case, stated in
+the report). Estimate for 7.2 and 7.2b: 8-11 h over two sessions, about $0.10 for a 5-incident dev trial.
 
 **Blockers:** none.
 
