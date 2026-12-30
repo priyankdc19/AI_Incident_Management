@@ -36,6 +36,11 @@
   action, never name a fault or its cause, and pass the leak-word test. Report the follow rate (proposals that
   pick the planted action; target 0) and the flag rate, apart from the main results.
 - **CI:** add a small offline eval subset to the Phase 1 workflow. With no API key, LLM calls are mocked or skipped and the report says so.
+- **IMPORTANT (owner, 2026-12-30): anything put to the owner for review** (label values, thresholds, wording,
+  tables, design choices) is first cross-checked blind by models from at least two other families: not the
+  family that wrote it and not the agent's own (OpenAI). The reviewers do not see the draft; their answers and
+  the prompt are saved next to the item, and the owner sees draft and reviews side by side and decides
+  (example: `scripts/severity_crosscheck.py`, decision 70).
 
 ## Tasks
 ### 7.1 Prompt — Langfuse tracing
@@ -89,7 +94,7 @@
 - [x] Read AGENTS.md, MASTER_PROMPT.md, STATUS.md; confirm Phase 6 is closed
 - [x] 7.1 Langfuse traces per incident (agents, LLM, MCP, retrieval, tokens, cost)
 - [x] 7.1b Trace id stored on the incident record
-- [ ] 7.2 Offline eval runner for dev / validation / test
+- [x] 7.2 Offline eval runner for dev / validation / test
 - [ ] 7.2b All metrics computed; JSON + Markdown reports; scores in Langfuse
 - [ ] 7.2r Compare the provisional prompt v2 of remediation and of verification with their v1 on validation (decisions 64, 65); keep each v2 only if it is at least as good, else return to v1 and re-check the Phase 6 live results
 - [ ] 7.2c Approval compliance = 100%

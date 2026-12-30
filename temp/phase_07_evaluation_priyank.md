@@ -1,6 +1,6 @@
 # Phase 7 reading summary: evaluation and Langfuse (for Priyank)
 
-Current state (2026-12-30): **7.1 and 7.1b done; 7.2 started (root-cause code).** Updated after every task.
+Current state (2026-12-30): **7.1, 7.1b and 7.2 done; next 7.2b (all metrics and reports).** Updated after every task.
 
 ## What Phase 7 is for
 Phases 5 and 6 made the agents work and made them safe. Phase 7 measures how well they work, with numbers you
@@ -49,6 +49,37 @@ because v1 had no code (decision 68).
 to give an error (9 incidents from Phase 5 already did). Now the API checks the saved state strictly and, if it
 was written by an older version, returns the incident without its state and with a note saying so.
 
+## 7.2 The offline evaluation runner
+`uv run python -m incidentpilot.evals.run --split dev` replays every recorded incident of a split through the
+full workflow and scores it (decision 69).
+
+**How one case runs.** The MCP servers serve the bundle's recorded metrics, logs and changes in `replay` mode,
+and the workflow starts from the bundle's alert, exactly as a live incident would. The proposal is approved by the
+evaluation-only auto-approval (audited as `eval:auto-approve`, and only possible in replay); the replay server
+refuses to execute anything. There is no memory step, so nothing evaluated reaches Qdrant.
+
+**Labels stay out.** The answers are read only after every case of the run has finished. Two tests check it: the
+runner module does not even load the label code, and a spy shows the workflow received only the bundle folder
+and the alert.
+
+**When things go wrong.** If the model or the network fails, the case is retried (after 30 s, then 2 min) and,
+if it still fails, marked `infra_error`: not counted as the agent's answer, and run again with `--resume`.
+`--max-cost` (default $0.80) stops starting new cases before the daily budget runs out.
+
+**The test split, once.** Each test run is written to `evals/test_split_runs.jsonl`; a second one is refused
+unless you give a reason.
+
+**Langfuse.** Only about 10% of cases are traced (chosen from the trace id, so the same cases every time), to
+stay within the free tier. Every case's full state is in the run folder anyway.
+
+**What it costs.** One dev case (`api_down`): 2.3 minutes, $0.01, right cause and right fix. A full 3-repeat dev
+run (165 cases) is about $1.70 and 6 hours, so two days under the $1.00/day budget.
+
+**Severity.** The labels had no expected severity, so one value per fault was drafted, then checked blind by two
+models from other families (Qwen and Gemini, which did not see the draft). They agreed on 10 of 12; on
+`transient_spike` both said sev2 and they were right by triage's own rules (impact, not duration), so it changed.
+You approved the table (decision 70). From now on, anything put to you for review gets the same blind check first.
+
 ## Journey: what failed, why, and what we changed
 
 ### 2026-12-29: 7.1 tracing
@@ -85,3 +116,20 @@ Checks after these changes: `.\tasks.ps1 check` passes, 600 tests.
 Live check of diagnosis prompt v2 (`inc-b76029c10519`, `worker_paused`): the real model picked `worker_stopped`
 (the right code) with confidence 0.97; the code appears in the approval request and the report; the API reads the
 new incident under the strict check; resolved through approval in about 3 minutes.
+
+### 2026-12-30: 7.2 the runner
+| # | What failed | Why | What we changed |
+|---|---|---|---|
+| 20 | Found a gap, not a test: no expected severity in the labels | The labels never recorded one; severity accuracy is a required metric | Owner decision: a severity per fault, drafted from the documented impact, approved by you (pending) |
+| 21 | Found a risk: in replay, a model outage would have looked like the agent escalating | Replays do not pause; a model error is raised out of the run | The runner tells outages apart (`infra_error`), retries them and never scores them |
+| 22 | Found a trap: every change proposal ends `escalated` in replay | The replay server refuses to execute, so the outcome says nothing about the agent | Scores read the agent's decision (diagnosis and proposal), not the outcome |
+| 23 | My retry code reported 2 attempts for a case that worked first time | A loop variable was read after the loop | Counted attempts explicitly; a test covers it |
+| 24 | Test failed: `KeyError: 'startsAt'` | The test's alert lacked fields every real alert has | Completed the test alert |
+| 25 | mypy: spy attribute, re-exported names, an unused ignore | Type checking of the test file | Declared the attribute, imported the names from their modules |
+| 26 | Not a failure: the run log had one line per tool call | Thousands of lines for a split | Quietened them; the run's start line and `meta.json` still name replay mode |
+
+| 27 | My severity draft had `transient_spike` as sev3 | I let "it ends on its own" lower the impact | Blind cross-check by two other families caught it; changed to sev2 |
+| 28 | The cross-check cost $0.12, not the $0.03 estimated | Qwen Max spent many reasoning tokens | Noted; still far under the daily budget |
+| 29 | Not a failure, a design catch: severity as a field in the dataset package | IncidentPilot would then depend on the fault controller code | Kept as a JSON manifest next to the splits, with a test |
+
+Checks: `.\tasks.ps1 check` passes, 619 tests. All Phase 7 diagrams render.

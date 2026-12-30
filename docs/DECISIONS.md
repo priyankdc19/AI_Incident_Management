@@ -715,3 +715,42 @@ Each entry: date · decision · why · alternatives considered.
     incident row comes back with `state_note`. Before this, the 9 incidents saved before Phase 6.2 (approval
     status `not_requested`) made the endpoint fail; with the code field, 31 of the 32 local incidents are older.
     They are not migrated: they are finished development runs, and the one paused incident still matches.
+69. **2026-12-30 · The offline evaluation runner.** `uv run python -m incidentpilot.evals.run --split dev|validation|test`
+    runs each bundle of the split `--repeats` times (default 3, repeat 1 of every bundle first) through the full
+    workflow in-process: real MCP servers in `replay` mode over the bundle folder, starting from its `alert.json`;
+    the evaluation-only auto-approval (`eval:auto-approve`, replay only); no `remember` step and memory writes
+    off; an in-memory checkpointer (nothing to resume across processes). Audit entries go to the real Postgres
+    audit log and a copy into the run record; approvals to Postgres. **Labels** are read only after every case of
+    the run has finished (`evals.score`, imported then); a subprocess test shows the runner loads neither the
+    label module nor the dataset package, and a spy shows the workflow gets the bundle folder and the alert only.
+    **Failures:** a model outage (`model_stop`) is retried after 30 s and 120 s with a new incident id, then kept
+    as `infra_error` and rerun by `--resume`; it is never scored as an agent result. A crash is `error`, counted
+    apart. The model's daily budget stops the run for a resume after 00:00 UTC; `--max-cost` (default $0.80, under
+    the $1.00/day OpenRouter budget) stops starting new cases. **Test split:** every test run is logged in
+    `evals/test_split_runs.jsonl` (committed); a second is refused without `--second-test-run REASON`; resuming
+    the logged run is not a second run. **Output:** `evals/runs/<split>-<id>/` (git-ignored, about 100 KB of state
+    per run) with `meta.json` (commit, model, prompt versions, temperature: provider default, settings),
+    `runs.jsonl` and `scores.jsonl`; summary reports go to `evals/reports/` (7.2b). **Scoring reads the decision,
+    not the outcome:** a replay cannot execute, so a change proposal ends `escalated` after the refused
+    execution; remediation uses `incident_catalog.matches` (minimum values count). **Langfuse:** traces are
+    sampled by trace id (`LANGFUSE_SAMPLE_RATE`, runner `--trace-rate`, default 0.1), so a case is always kept or
+    always dropped; about 80 observations per case would otherwise use the free tier. Failed cases are not traced
+    on purpose (their outcome is known only afterwards); their full state is in `runs.jsonl`. Measured on one dev
+    case (`api_down`): 137 s, $0.0102, 79 observations, root cause and fix right. Alternatives: a separate
+    workflow process per case (stronger isolation, much slower start-up per case); the Postgres checkpointer (no
+    resume is needed inside one case).
+70. **2026-12-30 · Expected severity per fault, owner-approved after a blind cross-check.** The labels record no
+    severity, so severity accuracy compares triage's `severity` with one value per fault in
+    `datasets/manifests/expected_severity.json` (read by `evals.labels`, never by runtime code; a datasets test
+    keeps it equal to the fault list). Claude drafted the values from the triage definitions and `docs/FAULTS.md`;
+    Qwen 3.8 Max and Gemini Omni 1.2 Flash assigned their own without seeing the draft
+    (`scripts/severity_crosscheck.py`, answers in `docs/severity_crosscheck.json`, $0.12). All three agreed on 10
+    of 12. `transient_spike`: both reviewers `sev2` (many users see errors while it lasts), draft `sev3`; changed
+    to `sev2`, since severity measures impact, not duration. `fx_provider_slow`: `sev2` by draft and Gemini, `sev3`
+    by Qwen with low confidence; kept `sev2` (errors follow across the API). The owner approved the table:
+    sev1 `api_down`; sev2 the API-wide error and latency faults, `bad_input_batch` and `transient_spike`; sev3
+    `fx_provider_errors`, `bad_feature_flag` and both worker faults. A JSON manifest rather than a field in
+    `incident_datasets.faults`: the IncidentPilot package would otherwise depend on the dataset and fault
+    controller code. Expect lower accuracy where one alert covers faults of different impact; triage sees only
+    the alert. From now on, every item put to the owner for review is cross-checked this way first (owner rule,
+    in the Phase 7 to 9 plans).

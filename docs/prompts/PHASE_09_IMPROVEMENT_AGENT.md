@@ -37,6 +37,11 @@ Build it only after Phases 1–8 meet their success criteria. If time runs short
   so the validation split is not used as a training set by many small trials.
 - **Model:** the agent's own OpenRouter model, or the generator family (decision 17); record the choice.
 - **Tracing:** each improvement cycle is one Langfuse trace.
+- **IMPORTANT (owner, 2026-12-30): anything put to the owner for review** (label values, thresholds, wording,
+  tables, design choices) is first cross-checked blind by models from at least two other families: not the
+  family that wrote it and not the agent's own (OpenAI). The reviewers do not see the draft; their answers and
+  the prompt are saved next to the item, and the owner sees draft and reviews side by side and decides
+  (example: `scripts/severity_crosscheck.py`, decision 70).
 
 ## Tasks
 ### 9.1 Prompt — Failure analysis and report

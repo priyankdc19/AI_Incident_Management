@@ -23,24 +23,34 @@ flowchart TD
 ```
 
 
-## 1. The offline evaluation runner
+## 1. The offline evaluation runner (7.2)
+
+Built (decision 69): the runner, replay, the auto-approval, the guards and the core scores. Dashed: 7.2b and later.
 
 ```mermaid
 flowchart TD
-    SPLIT["choose split:<br/>dev, validation, or test (once)"] --> CASE["for each bundle, 3 runs"]
-    CASE --> REPLAY["MCP servers in replay mode<br/>on this bundle"]
-    REPLAY --> WF["run the full workflow<br/>long-term memory writes OFF"]
-    WF --> OUT["diagnosis, proposal, steps,<br/>tokens, cost, trace"]
-    LAB[("hidden label")] --> SCORE
-    OUT --> SCORE["score inside the runner"]
-    SCORE --> MET["root cause, severity, remediation,<br/>tool selection, recall@5, escalation and<br/>no-action correctness, approval compliance,<br/>evidence grounding, latency, cost"]
-    MET --> CI["mean, spread, 95% Wilson intervals<br/>per fault and per group;<br/>held-out fault reported separately"]
-    WF --> LF["Langfuse: one trace per incident"]
+    SPLIT["choose split:<br/>dev, validation, or test"] --> GUARD{"test split<br/>run before?"}
+    GUARD -- "yes, no reason given" --> REFUSE["refused"]
+    GUARD -- "no (logged in<br/>evals/test_split_runs.jsonl)" --> CASE
+    SPLIT -- "dev, validation" --> CASE["each bundle, repeat 1 first,<br/>up to 3 repeats"]
+    CASE --> CAP{"spent under<br/>--max-cost?"}
+    CAP -- no --> STOP["stop; --resume later"]
+    CAP -- yes --> REPLAY["MCP servers in replay mode<br/>over the bundle folder"]
+    REPLAY --> WF["full workflow from alert.json<br/>eval:auto-approve, replay refuses to execute,<br/>no remember step"]
+    WF -- "model outage" --> RETRY["retry after 30 s, 120 s;<br/>else infra_error (never scored)"]
+    WF --> REC["runs.jsonl: final state,<br/>audit copy, cost, time, trace id"]
+    REC --> ALL{"every case<br/>finished?"}
+    ALL -- yes --> SCORE["score: labels read only now"]
+    LAB[("hidden labels")] --> SCORE
+    SCORE --> CORE["scores.jsonl: severity (owner-approved table),<br/>root cause code, remediation (catalog match),<br/>escalation, no action"]
+    CORE -.-> MET["7.2b: tool selection, recall@5,<br/>approval compliance, steps, latency, cost;<br/>reports and Langfuse scores"]
+    MET -.-> CI["7.2e: mean, spread, Wilson intervals,<br/>per fault and group, held-out apart"]
+    WF --> LF["Langfuse: sampled by trace id<br/>(--trace-rate, default 10%)"]
 
     classDef boundary fill:#fde2e2,stroke:#c0392b,color:#000
     classDef planned fill:#eeeeee,stroke:#888,stroke-dasharray: 5 5,color:#000
     class LAB boundary
-    class SPLIT,CASE,REPLAY,WF,OUT,SCORE,MET,CI,LF planned
+    class MET,CI planned
 ```
 
 ## 2. What the agent is compared against

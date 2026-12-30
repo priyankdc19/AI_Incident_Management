@@ -1,11 +1,9 @@
 # STATUS — IncidentPilot AI
 
 **Current phase:** Phase 7 — Evaluation + Langfuse
-**Next task:** 7.2 Offline evaluation runner for dev / validation / test (`PHASE_07_EVALUATION.md`).
-**Before 7.2 (found 2026-12-29):** (1) done 2026-12-30: the diagnosis picks `root_cause_code` (prompt v2,
-decision 68). (2) Langfuse free tier: about 80
-observations per incident, so trace evaluation runs sampled (proposal: about 10% plus every failed case, stated in
-the report). Estimate for 7.2 and 7.2b: 8-11 h over two sessions, about $0.10 for a 5-incident dev trial.
+**Next task:** 7.2b All metrics, JSON + Markdown reports, scores in Langfuse (`PHASE_07_EVALUATION.md`).
+**Cost of evaluation:** one dev case is about $0.01 and 2.3 minutes, so a 3-repeat dev run (165 cases) is about
+$1.70 and 6 hours: two days under the $1.00/day budget (`--max-cost`, `--resume`).
 
 **Blockers:** none.
 
@@ -96,3 +94,5 @@ Estimates for Phases 2–9 were revised on 2026-12-18 (see log); the phase files
 - 2026-12-29 — 7.1 and 7.1b done: Langfuse tracing (`langfuse` 5.3, decision 67). One trace per incident (id derived from the incident id, stored as `incidents.trace_id`, linked as `trace_url` in `GET /incidents/{id}`); every run is a root span in it; spans for each workflow step, model call (tokens and OpenRouter cost), MCP tool call (via the gate, token redacted) and retrieval; a pause or a wait for approval is not recorded as an error. Off without both keys. Checked live: a `worker_paused` incident resolved through approval made one trace of 83 observations, $0.0134, no raw token.
 - 2026-12-30 — 7.2 step 1: the diagnosis picks a root-cause code from the closed list (`incident_catalog.root_causes`, diagnosis prompt v2, decision 68); the four codes with cause words are kept by the owner's decision, since the leak-word rule covers observed text, not the answer menu.
 - 2026-12-30 — `GET /incidents/{id}` no longer fails on a state saved by an older version: it checks the state strictly and returns the row with `state_note` (decision 68); the approval request shows the root-cause code; tests clear any Langfuse keys from the environment.
+- 2026-12-30 — 7.2 done: offline evaluation runner `incidentpilot.evals.run` (decision 69): replay MCP servers per bundle, eval auto-approval, no memory writes, labels read only after all cases finish, model outages retried and never scored, cost cap and resume, test split logged and guarded, traces sampled by trace id. Basic scores (root cause, remediation, escalation, no action). One dev case: 137 s, $0.0102, right cause and fix.
+- 2026-12-30 — Expected severity per fault approved by the owner after a blind cross-check by Qwen 3.8 Max and Gemini Omni 1.2 Flash (10 of 12 agreed; `transient_spike` changed to sev2), in `datasets/manifests/expected_severity.json`; severity accuracy now scored (decision 70). Owner rule: every review item is cross-checked by two other model families first (Phase 7 to 9 plans).

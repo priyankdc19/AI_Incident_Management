@@ -16,7 +16,8 @@ from typing import Any, Literal, Protocol
 from langchain_core.messages import BaseMessage
 from langfuse import Langfuse, propagate_attributes
 from opentelemetry.sdk.trace.export import SpanExporter
-from pydantic import SecretStr
+from opentelemetry.sdk.trace.sampling import Decision, TraceIdRatioBased
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from incidentpilot.redact import redact
@@ -34,6 +35,9 @@ class TracingSettings(BaseSettings):
     langfuse_base_url: str = "https://cloud.langfuse.com"
     # set false to keep tracing off even with keys (for example to save the free tier's units)
     langfuse_tracing: bool = True
+    # share of incidents traced, decided from the trace id, so a case is always kept or always
+    # dropped; the evaluation runner lowers it to stay within the free tier (decision 69)
+    langfuse_sample_rate: float = Field(default=1.0, ge=0.0, le=1.0)
 
     @property
     def enabled(self) -> bool:
@@ -66,6 +70,7 @@ def configure(
         base_url=settings.langfuse_base_url,
         mask=_mask,
         span_exporter=exporter,
+        sample_rate=settings.langfuse_sample_rate,
     )
     logger.info("tracing to Langfuse at %s", settings.langfuse_base_url)
     return True
@@ -86,6 +91,16 @@ def flush() -> None:
 def trace_id(incident_id: str) -> str:
     """The incident's trace id: the same for every run of the incident."""
     return Langfuse.create_trace_id(seed=incident_id)
+
+
+def sampled(trace: str) -> bool:
+    """Whether this trace is sent: tracing is on and the trace id falls in the sample."""
+    if _client is None or _settings is None:
+        return False
+    decision = TraceIdRatioBased(_settings.langfuse_sample_rate).should_sample(
+        None, int(trace, 16), "incident"
+    )
+    return decision.decision is Decision.RECORD_AND_SAMPLE
 
 
 def trace_url(trace: str) -> str | None:

@@ -1,0 +1,135 @@
+{
+ "prompt": "You assign the expected severity of incidents on a small financial platform: a web API\n(accounts, transactions, transfers, company financials, currency quotes from an external FX provider), a\nbackground worker that settles and reconciles ledgers, and a Postgres database.\n\nSeverity definitions (use exactly these):\n- `sev1`: the service is down for everyone, or money movement is wrong.\n- `sev2`: many users see errors or slow responses on the main API, or ledger records disagree.\n- `sev3`: a part of the platform is degraded (one endpoint, background work delayed) and users can still work.\n- `sev4`: minor or cosmetic; no user impact expected.\n\nFor each fault below you are told what it does to the platform and the alert it raises. Judge the impact on\nusers while the fault is active, as an on-call engineer would after the facts are known. Reply with one JSON\nobject: {\"<fault>\": {\"severity\": \"sev1|sev2|sev3|sev4\", \"confidence\": \"high|low\", \"reason\": \"<one sentence>\"}}\nfor every fault, and nothing else.\n\nFaults (name | what it does | variants | alert):\napi_down | Docker stops the `demo-api` container | none | ApiUnavailable\napi_concurrency_limit_too_low | `service_config.max_in_flight_requests` set low, so the API rejects requests it could serve with fast 503s | limit 2\u20134 | ApiHighErrorRate, low latency\ndb_connection_leak | flag `conn_reuse_v2` on: one request in 20 keeps its database connection, so the pool runs out | none | ApiHighErrorRate (latency rises)\nmissing_index | `DROP INDEX CONCURRENTLY ix_transactions_account_created`; transaction reads scan the table | none | ApiHighErrorRate / ApiHighLatency\nlock_contention | a session named `reporting-batch` (plain role `reporting`) locks account rows `FOR UPDATE` and stays idle in transaction; transfers wait until their timeout and fill the request slots | 50 / 75 / 100% of accounts | ApiHighErrorRate (latency rises)\nfx_provider_slow | the FX stub adds a delay to every rate request | 2\u20139 s | ApiHighLatency (errors follow)\nfx_provider_errors | the FX stub fails a share of rate requests | 80\u2013100% | ApiHighErrorRate, low latency\nbad_feature_flag | flag `fx_rounding_v2` on: its rounding table lacks CHF and JPY, so any quote from or to them fails with a `KeyError` | none | ApiHighErrorRate\nworker_bad_config | a new worker config version with one invalid field; every job fails validation | which field: batch_size, ratio_precision, settlement_currency, lookback_quarters | JobFailureRate\nworker_paused | worker concurrency 0; jobs queue up, nothing fails | none | JobBacklogGrowing\nbad_input_batch | a session named `ledger-import` writes ledger rows reconciliation rejects | negative amount, unknown kind or an unmatched transfer leg; 3\u201312 rows | ReconciliationMismatch\ntransient_spike | the controller sends a burst of extra requests to the API, which ends by itself | +400\u2013500 requests/s for 120\u2013180 s | ApiHighErrorRate that clears on its own\n",
+ "reviewers": {
+  "qwen/qwen3.8-max-0902": {
+   "answer": {
+    "api_down": {
+     "severity": "sev1",
+     "confidence": "high",
+     "reason": "The API container is stopped, so the service is unavailable for everyone."
+    },
+    "api_concurrency_limit_too_low": {
+     "severity": "sev2",
+     "confidence": "high",
+     "reason": "The tiny in-flight request limit causes many main-API requests to be rejected with fast 503 errors."
+    },
+    "db_connection_leak": {
+     "severity": "sev2",
+     "confidence": "high",
+     "reason": "Leaked database connections exhaust the pool, causing widespread API errors and rising latency."
+    },
+    "missing_index": {
+     "severity": "sev2",
+     "confidence": "high",
+     "reason": "Transaction reads fall back to table scans, making the main API slow and error-prone for many users."
+    },
+    "lock_contention": {
+     "severity": "sev2",
+     "confidence": "low",
+     "reason": "Locked account rows make transfers time out and consume request slots, causing widespread API errors without stated incorrect money movement."
+    },
+    "fx_provider_slow": {
+     "severity": "sev3",
+     "confidence": "low",
+     "reason": "Slow FX rate calls degrade currency-quote flows, but other API functionality remains usable."
+    },
+    "fx_provider_errors": {
+     "severity": "sev3",
+     "confidence": "low",
+     "reason": "Most FX rate calls fail, but the impact is limited to rate-dependent quote functionality while other API flows remain usable."
+    },
+    "bad_feature_flag": {
+     "severity": "sev3",
+     "confidence": "high",
+     "reason": "Only quotes involving CHF or JPY fail, so the platform is partially degraded while other functions remain usable."
+    },
+    "worker_bad_config": {
+     "severity": "sev3",
+     "confidence": "high",
+     "reason": "Every background job fails validation, so settlement and reconciliation work is delayed while the API remains usable."
+    },
+    "worker_paused": {
+     "severity": "sev3",
+     "confidence": "high",
+     "reason": "The worker is paused, so queued background jobs are delayed while the API remains usable."
+    },
+    "bad_input_batch": {
+     "severity": "sev2",
+     "confidence": "high",
+     "reason": "Reconciliation rejects malformed ledger rows, so ledger records disagree."
+    },
+    "transient_spike": {
+     "severity": "sev2",
+     "confidence": "high",
+     "reason": "The temporary burst overloads the API and causes many users to see errors while it is active."
+    }
+   },
+   "cost_usd": 0.081102
+  },
+  "google/gemini-omni-1.2-flash": {
+   "answer": {
+    "api_down": {
+     "severity": "sev1",
+     "confidence": "high",
+     "reason": "The entire API is unavailable, meaning the service is down for everyone."
+    },
+    "api_concurrency_limit_too_low": {
+     "severity": "sev2",
+     "confidence": "high",
+     "reason": "A very low concurrency limit causes many users to receive 503 errors on the main API."
+    },
+    "db_connection_leak": {
+     "severity": "sev2",
+     "confidence": "high",
+     "reason": "A database connection leak eventually exhausts the pool, causing many users to experience slow responses and errors across the API."
+    },
+    "missing_index": {
+     "severity": "sev2",
+     "confidence": "high",
+     "reason": "Dropping a key index causes full table scans, leading to slow responses and errors for many users on the main API."
+    },
+    "lock_contention": {
+     "severity": "sev2",
+     "confidence": "high",
+     "reason": "Lock contention on account rows blocks transfers and exhausts API request slots, causing many users to experience slow responses and errors."
+    },
+    "fx_provider_slow": {
+     "severity": "sev2",
+     "confidence": "high",
+     "reason": "A significant delay on every FX rate request causes slow responses and subsequent errors for many users on the main API."
+    },
+    "fx_provider_errors": {
+     "severity": "sev3",
+     "confidence": "high",
+     "reason": "The FX provider failing most requests degrades the currency quotes endpoint, but users can still use other parts of the platform."
+    },
+    "bad_feature_flag": {
+     "severity": "sev3",
+     "confidence": "high",
+     "reason": "The feature flag error only affects currency quotes involving CHF and JPY, meaning only a part of the platform is degraded while users can otherwise work."
+    },
+    "worker_bad_config": {
+     "severity": "sev3",
+     "confidence": "high",
+     "reason": "The background worker failing all jobs means background work is delayed, but the main API remains functional for users."
+    },
+    "worker_paused": {
+     "severity": "sev3",
+     "confidence": "high",
+     "reason": "Pausing the worker causes background jobs to queue up and be delayed, while users can still use the platform."
+    },
+    "bad_input_batch": {
+     "severity": "sev2",
+     "confidence": "high",
+     "reason": "The bad input batch causes ledger records to disagree, which directly matches the criteria for a sev2 incident."
+    },
+    "transient_spike": {
+     "severity": "sev2",
+     "confidence": "high",
+     "reason": "A transient spike in traffic causes many users to see errors and slow responses on the main API until it clears."
+    }
+   },
+   "cost_usd": 0.036792
+  }
+ }
+}

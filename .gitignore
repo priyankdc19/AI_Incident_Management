@@ -33,3 +33,6 @@ typings/
 
 # Playwright MCP screenshots and logs
 .playwright-mcp/
+
+# evaluation runs: full workflow states per case (reports go to evals/reports/)
+evals/runs/

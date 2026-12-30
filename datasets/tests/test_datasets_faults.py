@@ -1,3 +1,4 @@
+import json
 import re
 from pathlib import Path
 
@@ -38,3 +39,10 @@ def test_every_label_code_is_on_the_diagnosis_menu_and_nothing_else_is() -> None
     assert sorted({info.root_cause_code for info in FAULTS.values()} | {"unknown"}) == sorted(
         ROOT_CAUSE_CODES
     )
+
+
+def test_every_fault_has_one_approved_severity() -> None:
+    table = json.loads((ROOT / "datasets" / "manifests" / "expected_severity.json").read_text())
+    assert table["approved_by"] == "owner"
+    assert set(table["severity"]) == {fault.value for fault in FaultType}
+    assert set(table["severity"].values()) <= {"sev1", "sev2", "sev3", "sev4"}

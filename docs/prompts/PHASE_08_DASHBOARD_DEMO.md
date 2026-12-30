@@ -27,6 +27,11 @@
   app, synthetic faults on real code, no human coordination aspects, results "on our benchmark".
 - **Evaluation view:** shows the baseline and ablation table with intervals, not only the full agent's score.
 - **Other platforms:** the README says `tasks.ps1` runs under PowerShell 7 (`pwsh`) on macOS and Linux.
+- **IMPORTANT (owner, 2026-12-30): anything put to the owner for review** (label values, thresholds, wording,
+  tables, design choices) is first cross-checked blind by models from at least two other families: not the
+  family that wrote it and not the agent's own (OpenAI). The reviewers do not see the draft; their answers and
+  the prompt are saved next to the item, and the owner sees draft and reviews side by side and decides
+  (example: `scripts/severity_crosscheck.py`, decision 70).
 
 ## Tasks
 ### 8.1 Prompt — Dashboard

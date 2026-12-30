@@ -1,0 +1,19 @@
+{
+ "about": "Expected triage severity per fault, for severity accuracy (decision 70). Drafted from the triage definitions and docs/FAULTS.md, cross-checked blind by two other model families (docs/severity_crosscheck.json), approved by the owner on 2026-12-30.",
+ "approved_by": "owner",
+ "approved_on": "2026-12-30",
+ "severity": {
+  "api_down": "sev1",
+  "api_concurrency_limit_too_low": "sev2",
+  "db_connection_leak": "sev2",
+  "missing_index": "sev2",
+  "lock_contention": "sev2",
+  "fx_provider_slow": "sev2",
+  "fx_provider_errors": "sev3",
+  "bad_feature_flag": "sev3",
+  "worker_bad_config": "sev3",
+  "worker_paused": "sev3",
+  "bad_input_batch": "sev2",
+  "transient_spike": "sev2"
+ }
+}
