@@ -2,9 +2,8 @@
 
 **Current phase:** Phase 7 — Evaluation + Langfuse
 **Next task:** 7.2 Offline evaluation runner for dev / validation / test (`PHASE_07_EVALUATION.md`).
-**Before 7.2 (found 2026-12-29):** (1) the diagnosis writes only free text, but `docs/DATASETS.md` 4.1 scores
-root cause by a code from a closed list: add `root_cause_code` to the diagnosis (prompt v2; no v1 score exists to
-compare, record in a decision; check the code list passes the leak-word test). (2) Langfuse free tier: about 80
+**Before 7.2 (found 2026-12-29):** (1) done 2026-12-30: the diagnosis picks `root_cause_code` (prompt v2,
+decision 68). (2) Langfuse free tier: about 80
 observations per incident, so trace evaluation runs sampled (proposal: about 10% plus every failed case, stated in
 the report). Estimate for 7.2 and 7.2b: 8-11 h over two sessions, about $0.10 for a 5-incident dev trial.
 
@@ -95,3 +94,5 @@ Estimates for Phases 2–9 were revised on 2026-12-18 (see log); the phase files
 - 2026-12-28 — Phase 6 live runs (`scripts/phase6_live_runs.py`, `docs/phase6_live_results.md`): first pass 1 of 6. Two causes: verification measured 4 s after the fix, before the windowed alert could clear (fixed: it waits up to 10 min for the incident's alert to stop firing, decision 63); remediation v1 handed correctly diagnosed incidents to a person (remediation prompt v2, provisional until compared on validation in 7.2r, owner-approved exception, decision 64). Re-run: 5 of 6 pass (one per group resolved through API approval, one execution each, recovery verified; `bad_input_batch` escalated; a person's pause held 60 s and resumed). Left: `transient_spike` now proposes `no_action_monitor` but verification judged on the 10-minute maximum that includes the spike.
 - 2026-12-28 — Phase 6 closed. Verification prompt v2 (judge the latest values; the 10-minute window still holds the incident) added, provisional like remediation v2 (decision 65). The `transient_spike` re-run was proposed wrongly (`set_api_concurrency_limit` 64; the earlier run's fix showed as a recent change to the limit, so v2's no-action rule did not apply) and was rejected by the approver, so nothing ran. The owner moved `transient_spike` ending `closed_no_action` to Phase 7 (task 7.2s, decision 66): further tuning on single live runs would fit the prompt to one incident. Every other Phase 6 criterion is met.
 - 2026-12-29 — 7.1 and 7.1b done: Langfuse tracing (`langfuse` 5.3, decision 67). One trace per incident (id derived from the incident id, stored as `incidents.trace_id`, linked as `trace_url` in `GET /incidents/{id}`); every run is a root span in it; spans for each workflow step, model call (tokens and OpenRouter cost), MCP tool call (via the gate, token redacted) and retrieval; a pause or a wait for approval is not recorded as an error. Off without both keys. Checked live: a `worker_paused` incident resolved through approval made one trace of 83 observations, $0.0134, no raw token.
+- 2026-12-30 — 7.2 step 1: the diagnosis picks a root-cause code from the closed list (`incident_catalog.root_causes`, diagnosis prompt v2, decision 68); the four codes with cause words are kept by the owner's decision, since the leak-word rule covers observed text, not the answer menu.
+- 2026-12-30 — `GET /incidents/{id}` no longer fails on a state saved by an older version: it checks the state strictly and returns the row with `state_note` (decision 68); the approval request shows the root-cause code; tests clear any Langfuse keys from the environment.

@@ -8,6 +8,7 @@ from typing import Any, cast
 import httpx2
 import openai
 import pytest
+from incident_catalog import ROOT_CAUSE_CODES
 from incident_catalog.approval_token import verify
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, SystemMessage, ToolMessage
@@ -138,6 +139,7 @@ EVIDENCE = [
 def _diagnosis(evidence_id: str = "ev-1", **update: Any) -> dict[str, Any]:
     return {
         "root_cause": "queries on one endpoint read the whole table",
+        "root_cause_code": "missing_index",
         "confidence": 0.8,
         "confirmed_facts": [{"statement": "p95 rose", "evidence_ids": [evidence_id]}],
         "ruled_out": [{"cause": "slow provider", "reason": "healthy", "evidence_ids": ["ev-2"]}],
@@ -313,9 +315,21 @@ def test_diagnosis_without_ruled_out_or_with_invented_ids_escalates() -> None:
     assert "diagnosis output was invalid twice" in update["escalation_reason"]
 
 
+def test_diagnosis_picks_a_code_from_the_menu_and_an_invented_one_is_sent_back() -> None:
+    model = ScriptedModel(
+        replies=[_json(_diagnosis(root_cause_code="slow_disk")), _json(_diagnosis("ev-1"))]
+    )
+    update = DiagnosisAgent(model, 2)(_state(evidence=EVIDENCE, investigation_rounds=1))
+    assert update["diagnosis"].root_cause_code == "missing_index"
+    assert "root_cause_code" in model.seen[1][-1].text
+    system = _system(model)
+    assert all(f"`{code}`" in system for code in ROOT_CAUSE_CODES)
+
+
 def _diagnosed() -> IncidentState:
     diagnosis = Diagnosis(
         root_cause="one endpoint scans a table",
+        root_cause_code="missing_index",
         confidence=0.8,
         confirmed_facts=[Fact(statement="p95 rose", evidence_ids=["ev-1"])],
         ruled_out=[RuledOut(cause="provider", reason="healthy", evidence_ids=["ev-2"])],

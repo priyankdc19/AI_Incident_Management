@@ -37,6 +37,18 @@ def postgres_settings() -> Iterator[WorkflowSettings]:
         conn.execute(sql.SQL("DROP SCHEMA {} CASCADE").format(schema))
 
 
+@pytest.fixture(autouse=True)
+def _no_langfuse_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Langfuse keys in the shell must not reach a test: tests never send traces."""
+    for name in (
+        "LANGFUSE_PUBLIC_KEY",
+        "LANGFUSE_SECRET_KEY",
+        "LANGFUSE_BASE_URL",
+        "LANGFUSE_TRACING",
+    ):
+        monkeypatch.delenv(name, raising=False)
+
+
 @pytest.fixture
 def spans() -> Iterator["InMemorySpanExporter"]:
     """Tracing on, into memory instead of Langfuse. A new public key per test: Langfuse keeps one

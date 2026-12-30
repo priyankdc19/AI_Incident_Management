@@ -16,7 +16,7 @@ from psycopg_pool import ConnectionPool
 
 from incidentpilot import memory
 from incidentpilot.api import incidents, recovery, runner
-from incidentpilot.api.app import create_app
+from incidentpilot.api.app import create_app, read_state
 from incidentpilot.api.runner import config
 from incidentpilot.harness import approvals as approval_records
 from incidentpilot.harness.approvals import PostgresApprovals, new_approval, utc_now
@@ -177,6 +177,7 @@ def _resolved(**update: Any) -> IncidentState:
         triage=Triage(severity="sev2", signal="latency", summary="slow"),
         diagnosis=Diagnosis(
             root_cause="one endpoint reads the whole table",
+            root_cause_code="missing_index",
             confidence=0.9,
             confirmed_facts=[Fact(statement="p95 2 s on one endpoint", evidence_ids=["ev-1"])],
             ruled_out=[RuledOut(cause="provider", reason="healthy", evidence_ids=["ev-2"])],
@@ -193,6 +194,16 @@ def _resolved(**update: Any) -> IncidentState:
         outcome="resolved",
     )
     return state.model_copy(update=update)
+
+
+def test_a_state_saved_by_an_older_version_is_reported_not_shown_half() -> None:
+    state = _resolved()
+    assert read_state(dict(state)) == state.model_dump(mode="json")
+    old = state.diagnosis.model_dump(exclude={"root_cause_code"})  # type: ignore[union-attr]
+    before_codes = state.model_copy(update={"diagnosis": Diagnosis.model_construct(**old)})
+    assert read_state(dict(before_codes)) is None
+    before_approvals = state.model_copy(update={"approval_status": "not_requested"})
+    assert read_state(dict(before_approvals)) is None
 
 
 @pytest.mark.parametrize(

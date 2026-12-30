@@ -697,3 +697,21 @@ Each entry: date · decision · why · alternatives considered.
     2026-11-16). Note: the free tier counts observations; a live `worker_paused` incident made 83 (22 steps,
     23 model calls, 33 tool calls, 3 retrievals, 2 run roots), so evaluation runs may need
     `LANGFUSE_TRACING=false` or sampling (decided in 7.2).
+68. **2026-12-30 · The diagnosis picks a root-cause code; the answer menu is not covered by the leak-word rule.**
+    `Diagnosis.root_cause_code` is one of the closed list in `docs/DATASETS.md` 4.1 (`incident_catalog.root_causes`,
+    a `Literal`, so an invented code fails validation and is sent back once), so the offline runner scores root
+    cause by exact match against the label (decision 17) without a model judge. Diagnosis prompt v2 lists each
+    code with a one-line meaning. Four codes contain banned cause words (`concurrency_limit_too_low`,
+    `connection_leak`, `missing_index`, `bad_input_data`); they are kept, by the owner's decision: the leak-word
+    rule covers what the agent observes (alerts, logs, changes, flags, tool results), and this menu is the same
+    on every incident, so it names no incident's cause. The runbooks already list candidate causes the same way
+    (decision 45), and renaming would change the protected labels. History-report chunks keep dropping their
+    label code (Phase 4), so the agent never sees a past incident's code. No validation comparison of v2 with
+    v1: v1 has no code, so there is no v1 root-cause score; v2 is the version the first dev baseline (7.2d)
+    measures. A test keeps the menu equal to the label codes plus `unknown`. The approval request shows the
+    code too. **Older saved states:** `GET /incidents/{id}` now checks a saved state against today's schema
+    after a round trip through plain JSON (checkpoints give back model objects, which pydantic accepts
+    unchecked, so a field added later is silently missing). A state that does not match is not shown; the
+    incident row comes back with `state_note`. Before this, the 9 incidents saved before Phase 6.2 (approval
+    status `not_requested`) made the endpoint fail; with the code field, 31 of the 32 local incidents are older.
+    They are not migrated: they are finished development runs, and the one paused incident still matches.

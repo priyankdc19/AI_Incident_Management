@@ -10,6 +10,7 @@ import random
 from pathlib import Path
 
 import pytest
+from incident_catalog import ROOT_CAUSE_CODES
 from sqlalchemy import Engine, text
 
 from demo_app.seed import FEATURE_FLAGS
@@ -149,8 +150,12 @@ def test_runbooks_never_name_a_fault() -> None:
 
 
 def test_agent_prompts_have_no_leak_words() -> None:
-    """Agent prompts are agent-visible text: no cause word and no fault name (decision 14)."""
+    """Agent prompts are agent-visible text: no cause word and no fault name (decision 14). The
+    one exception is the root-cause code menu, the same on every incident (decision 68): exactly
+    its backticked codes are removed before the check."""
     prompts = sorted((ROOT / "services" / "incidentpilot" / "prompts").rglob("*.md"))
     assert len(prompts) >= 10
     texts = [p.read_text(encoding="utf-8") for p in prompts]
+    for code in ROOT_CAUSE_CODES:
+        texts = [text.replace(f"`{code}`", "") for text in texts]
     assert leaks(texts) == []

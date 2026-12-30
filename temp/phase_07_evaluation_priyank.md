@@ -1,6 +1,6 @@
 # Phase 7 reading summary: evaluation and Langfuse (for Priyank)
 
-Current state (2026-12-29): **7.1 and 7.1b done.** Updated after every task.
+Current state (2026-12-30): **7.1 and 7.1b done; 7.2 started (root-cause code).** Updated after every task.
 
 ## What Phase 7 is for
 Phases 5 and 6 made the agents work and made them safe. Phase 7 measures how well they work, with numbers you
@@ -33,3 +33,55 @@ key starts `sk-lf-`. The host variable is `LANGFUSE_BASE_URL`.
 
 **Watch the free tier.** It counts observations per month. At about 80 per incident, the evaluation runs could
 use it up; 7.2 decides whether evaluation runs are traced, sampled or not traced.
+
+## 7.2 step 1: the diagnosis picks a root-cause code
+To score root cause without a model acting as judge (decision 17), the diagnosis now also picks a **code** from a
+fixed menu of 12 categories plus `unknown` (for example `connection_leak`, `dependency_slow`), next to its
+free-text explanation. The runner can then compare the code with the label exactly. An invented code is rejected
+and the agent is asked once more.
+
+Four codes contain words the leak-word test bans (such as "leak"). You decided to keep them: that rule protects
+what the agent *observes*, so the system's signals don't give the answer away; the menu is the same for every
+incident, so it gives nothing away. Diagnosis prompt v2 adds the menu; there is no v1 score to compare with,
+because v1 had no code (decision 68).
+
+**Older incidents.** Changing the state's shape means incidents saved earlier no longer match it. Opening one used
+to give an error (9 incidents from Phase 5 already did). Now the API checks the saved state strictly and, if it
+was written by an older version, returns the incident without its state and with a note saying so.
+
+## Journey: what failed, why, and what we changed
+
+### 2026-12-29: 7.1 tracing
+| # | What failed | Why | What we changed |
+|---|---|---|---|
+| 1 | First Langfuse key test: both keys empty | `.env` had not been saved | Saved `.env`, tested again |
+| 2 | Second key test failed | No key existed yet; the page showed a sample snippet | Created a real key (Developer permission, no expiry); test returned 200 |
+| 3 | My claim that the public key must start `pk-lf-` | Langfuse changed its key format: the public key is now the project id (`cmy...`) | Accepted the new format; the trace link is built from it |
+| 4 | Tests tried to reach Langfuse (connection refused) | `get_trace_url` asks Langfuse for the project id over the network | Build the link locally from the public key |
+| 5 | Test could not find the root span | A root made with a given trace id has a "remote" parent | Treat spans whose parent is not recorded as roots |
+| 6 | The `investigate` step had no span | Tracing was inside `_timed`, which `investigate` does not use | Separate `_traced` wrapper on every step |
+| 7 | Waiting for approval showed as an ERROR | LangGraph's `interrupt()` works by raising `GraphInterrupt` | Catch it (and a pause) inside the span, end the span normally, re-raise |
+| 8 | Lint: f-string SQL (S608), a name containing TOKEN (S105) | ruff security rules | Columns written out; test constant renamed `GRANT` |
+| 9 | Reading the trace back gave HTTP 410 | Langfuse Cloud removed the old traces endpoint on 2026-11-16 | Read through `GET /api/public/v2/observations` |
+| 10 | Not a failure, a surprise: 83 observations per incident, not ~60 | More steps and tool calls than estimated | Noted the free-tier limit; 7.2 decides sampling |
+
+Result: live `worker_paused` incident gave one complete trace, $0.0134, token redacted. Committed `587613b`.
+
+### 2026-12-30: 7.2 step 1, the root-cause code
+| # | What failed | Why | What we changed |
+|---|---|---|---|
+| 11 | Found a gap, not a test: root cause could not be scored | The diagnosis wrote only free text; `DATASETS.md` 4.1 scores a code, and no LLM judge is allowed (decision 17) | Added `root_cause_code` from a closed menu (`incident_catalog.root_causes`), diagnosis prompt v2 |
+| 12 | 4 of 12 codes contain banned leak words ("leak", "too low", "missing index", "bad input") | The leak-word list bans cause words in agent-visible text | Your decision: keep the codes; the rule covers what the agent observes, the menu is the same on every incident (decision 68) |
+| 13 | Lint: `__all__` unsorted, a line too long | Style rules | `ruff --fix`, wrapped the line |
+| 14 | `test_agent_prompts_have_no_leak_words` | It checks every prompt file, so it caught the new menu | The test removes exactly the backticked menu codes, then checks everything else as before |
+| 15 | Two tracing tests: "tracing is off without keys" saw keys | Langfuse keys are set in the environment this session started with (not in Windows user or machine settings or any project file), and settings read the environment too | Every test now clears the Langfuse variables first, so no test can send real traces |
+| 16 | 9 of 32 stored incidents could not be opened by the API (an older bug) | Saved in Phase 5 with approval status `not_requested`, which Phase 6.2 removed | The API checks a saved state strictly; an older one comes back with `state_note` instead of an error |
+| 17 | 22 stored diagnoses quietly lacked the new code | Checkpoints give back model objects, which pydantic accepts without checking | Same strict check (through plain JSON first); 31 of 32 local incidents are "older", the paused one still matches |
+| 18 | Not a failure: LangGraph warning about unregistered types | Only my check script built the checkpointer without our registered types; the app registers them | Nothing to change |
+| 19 | Small gap: the approver saw the cause text but not the code | The new field was not added to the request | Approval request shows `root_cause_code` |
+
+Checks after these changes: `.\tasks.ps1 check` passes, 600 tests.
+
+Live check of diagnosis prompt v2 (`inc-b76029c10519`, `worker_paused`): the real model picked `worker_stopped`
+(the right code) with confidence 0.97; the code appears in the approval request and the report; the API reads the
+new incident under the strict check; resolved through approval in about 3 minutes.

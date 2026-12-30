@@ -19,7 +19,8 @@ def report(state: IncidentState) -> dict[str, Any]:
         lines.append(f"- Severity: {state.triage.severity}, signal {state.triage.signal}")
     if state.diagnosis:
         d = state.diagnosis
-        lines += ["", "## Diagnosis", "", f"{d.root_cause} (confidence {d.confidence:.2f})", ""]
+        cause = f"{d.root_cause} (`{d.root_cause_code}`, confidence {d.confidence:.2f})"
+        lines += ["", "## Diagnosis", "", cause, ""]
         lines += [f"- Fact: {f.statement} [{', '.join(f.evidence_ids)}]" for f in d.confirmed_facts]
         lines += [f"- Hypothesis: {h}" for h in d.hypotheses]
         lines += [

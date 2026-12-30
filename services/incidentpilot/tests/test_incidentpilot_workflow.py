@@ -59,6 +59,7 @@ WEBHOOK = {
 def _diagnosis(confidence: float = 0.8, enough: bool = True) -> Diagnosis:
     return Diagnosis(
         root_cause="one endpoint's queries scan the whole table",
+        root_cause_code="missing_index",
         confidence=confidence,
         confirmed_facts=[Fact(statement="p95 rose on one endpoint", evidence_ids=["ev-1"])],
         ruled_out=[RuledOut(cause="pool too small", reason="pool not full", evidence_ids=["ev-1"])],

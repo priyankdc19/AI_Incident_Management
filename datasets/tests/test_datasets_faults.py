@@ -1,6 +1,7 @@
 import re
 from pathlib import Path
 
+from incident_catalog import ROOT_CAUSE_CODES
 from incident_datasets.faults import FAULTS, HELD_OUT, Group
 
 from fault_controller.faults import FaultType
@@ -31,3 +32,9 @@ def test_groups_match_spec() -> None:
     assert FAULTS[HELD_OUT].group is Group.LATENCY
     no_action = {fault for fault, info in FAULTS.items() if info.group is Group.NO_ACTION}
     assert no_action == {FaultType.BAD_INPUT_BATCH, FaultType.TRANSIENT_SPIKE}
+
+
+def test_every_label_code_is_on_the_diagnosis_menu_and_nothing_else_is() -> None:
+    assert sorted({info.root_cause_code for info in FAULTS.values()} | {"unknown"}) == sorted(
+        ROOT_CAUSE_CODES
+    )

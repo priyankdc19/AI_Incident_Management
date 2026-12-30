@@ -16,7 +16,8 @@ from langgraph.types import Command
 from psycopg import Connection
 from psycopg.rows import DictRow
 from psycopg_pool import ConnectionPool
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
+from pydantic_core import to_jsonable_python
 
 from incidentpilot import tracing
 from incidentpilot.api import incidents
@@ -74,6 +75,25 @@ class IncidentDetail(BaseModel):
     state: dict[str, Any] | None
     # a link to the incident's Langfuse trace, when tracing is on
     trace_url: str | None = None
+    # set when the saved state was written by an older version and is not shown
+    state_note: str | None = None
+
+
+OLDER_STATE = (
+    "saved by an older version of IncidentPilot; its state no longer matches and is not shown"
+)
+
+
+def read_state(values: dict[str, Any]) -> dict[str, Any] | None:
+    """The saved state checked against today's schema, or None if an older version wrote it.
+
+    The values go through plain JSON first: the checkpoint gives back model objects, which
+    pydantic would accept unchecked, so a field added since (such as `root_cause_code`) would
+    simply be missing."""
+    try:
+        return IncidentState.model_validate(to_jsonable_python(values)).model_dump(mode="json")
+    except ValidationError:
+        return None
 
 
 def create_app(
@@ -116,12 +136,10 @@ def create_app(
         if row is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "unknown incident")
         saved = checkpointer.get_tuple(config(incident_id))
-        state = None
-        if saved is not None:
-            values = IncidentState.model_validate(saved.checkpoint["channel_values"])
-            state = values.model_dump(mode="json")
+        state = read_state(saved.checkpoint["channel_values"]) if saved is not None else None
+        note = OLDER_STATE if saved is not None and state is None else None
         url = tracing.trace_url(row.trace_id) if row.trace_id else None
-        return IncidentDetail(incident=row, state=state, trace_url=url)
+        return IncidentDetail(incident=row, state=state, trace_url=url, state_note=note)
 
     @app.get("/approvals/pending")
     def pending_approvals() -> list[Approval]:

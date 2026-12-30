@@ -43,6 +43,7 @@ def request(state: IncidentState, approval: Approval) -> dict[str, Any]:
         "service": state.alert.service,
         "proposal": state.proposal.model_dump(),
         "root_cause": state.diagnosis.root_cause,
+        "root_cause_code": state.diagnosis.root_cause_code,
         "confidence": state.diagnosis.confidence,
         "flagged_evidence": {e.id: e.flags for e in state.evidence if e.flags},
     }

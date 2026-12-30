@@ -14,7 +14,7 @@ from incidentpilot.agents.structured import ask
 from incidentpilot.workflow.state import Diagnosis, IncidentState
 
 STALE_MINUTES = 10.0
-VERSION = "v1"
+VERSION = "v2"
 
 
 def unknown_ids(diagnosis: Diagnosis, state: IncidentState) -> list[str]:

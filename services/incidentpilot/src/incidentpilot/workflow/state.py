@@ -7,7 +7,7 @@ import operator
 from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
 
-from incident_catalog import ACTIONS, ActionKind, Proposal
+from incident_catalog import ACTIONS, ActionKind, Proposal, RootCauseCode
 from pydantic import BaseModel, Field
 
 from incidentpilot.knowledge.retrieve import Hit, Knowledge, Usage
@@ -82,6 +82,7 @@ class Diagnosis(BaseModel):
     """Facts (cited) and hypotheses are separate; at least one alternative must be ruled out."""
 
     root_cause: str
+    root_cause_code: RootCauseCode
     confidence: float = Field(ge=0.0, le=1.0)
     confirmed_facts: list[Fact] = Field(min_length=1)
     hypotheses: list[str] = Field(default_factory=list)

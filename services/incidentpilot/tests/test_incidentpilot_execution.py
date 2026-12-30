@@ -146,6 +146,7 @@ class Rig:
     def _diagnose(self, state: IncidentState) -> dict[str, Any]:
         diagnosis = Diagnosis(
             root_cause="the connection pool is too small for the load",
+            root_cause_code="concurrency_limit_too_low",
             confidence=0.8,
             confirmed_facts=[Fact(statement="pool waits rose", evidence_ids=["ev-1"])],
             ruled_out=[
