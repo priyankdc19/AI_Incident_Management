@@ -24,15 +24,17 @@ class RemediationAgent:
         tools: Tools,
         audit: AuditLog,
         policy: CallPolicy | None = None,
+        version: str = VERSION,
     ) -> None:
-        self.model = model
+        # `version`: another prompt version, for a paired comparison (7.2r)
+        self.model, self.version = model, version
         gate = StepTools(tools, "remediation", audit, policy)
         gate.specs()
         catalog = gate.call("list_actions", {})
         if not catalog.ok:
             raise RuntimeError(f"list_actions failed: {catalog.data}")
         self.system = (
-            system_prompt("remediation", VERSION, RemediationProposal)
+            system_prompt("remediation", version, RemediationProposal)
             + "\n\n## Action catalog\n"
             + compact(catalog.data)
         )
@@ -56,7 +58,9 @@ class RemediationAgent:
                 + fence("approver", asked)
             )
         user = "\n\n".join(parts)
-        answer = ask(self.model, "remediation", VERSION, self.system, user, RemediationProposal)
+        answer = ask(
+            self.model, "remediation", self.version, self.system, user, RemediationProposal
+        )
         if answer.value is None:
             reason = gave_up("remediation", answer.problems)
             return {"llm_calls": answer.calls, "escalation_reason": reason}

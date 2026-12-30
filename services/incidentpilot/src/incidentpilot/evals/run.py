@@ -4,6 +4,8 @@
         [--limit N] [--bundle ID ...] [--max-cost 0.80] [--trace-rate 0.1] [--resume RUN_DIR]
         [--second-test-run REASON]
 
+A resume takes its cases from the run's meta.json, so it keeps the run's size.
+
 Each case is one recorded bundle, run `--repeats` times through the full workflow. The workflow
 sees the bundle only through the MCP servers in `replay` mode and starts from the alert, as a live
 incident does. The proposal is approved by the evaluation-only auto-approval (audited as
@@ -131,6 +133,16 @@ def split_cases(split: Split, repeats: int, only: Iterable[str] = (), limit: int
     if limit:
         bundles = bundles[:limit]
     return [Case(b, r) for r in range(1, repeats + 1) for b in bundles]
+
+
+def resumed_cases(meta: dict[str, Any]) -> list[Case]:
+    """The cases a run was started with, as its meta.json lists them (repeats, limit and bundles
+    included), so a resume cannot change the run's size."""
+    cases = []
+    for key in meta["cases"]:
+        bundle, repeat = key.rsplit("/", 1)
+        cases.append(Case(bundle, int(repeat)))
+    return cases
 
 
 class _BothAudits:
@@ -340,7 +352,7 @@ def eval_settings() -> WorkflowSettings:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--split", required=True, choices=["dev", "validation", "test"])
-    parser.add_argument("--repeats", type=int, default=3)
+    parser.add_argument("--repeats", type=int, help="runs per bundle (default 3)")
     parser.add_argument("--limit", type=int, default=0, help="only the first N bundles")
     parser.add_argument("--bundle", action="append", default=[], help="only these bundles")
     parser.add_argument("--max-cost", type=float, default=0.80, help="USD for this run")
@@ -350,7 +362,15 @@ def main() -> None:
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
     # one line per tool call is too much for a split; the run log and meta.json name replay mode
-    for noisy in ("httpx", "httpx2", "mcp", "langfuse", "mcp_servers", "incidentpilot.harness"):
+    for noisy in (
+        "httpx",
+        "httpx2",
+        "mcp",
+        "langfuse",
+        "mcp_servers",
+        "incidentpilot.harness",
+        "incidentpilot.agents.tools",
+    ):
         logging.getLogger(noisy).setLevel(logging.WARNING)
 
     if args.resume:
@@ -358,13 +378,20 @@ def main() -> None:
         meta = json.loads((run_dir / "meta.json").read_text(encoding="utf-8"))
         if meta["split"] != args.split:
             raise SystemExit(f"{run_dir} is a {meta['split']} run")
+        if args.repeats or args.limit or args.bundle:
+            raise SystemExit(
+                "a resume takes its cases from meta.json: leave out --repeats, --limit, --bundle"
+            )
     else:
         run_id = datetime.now(UTC).strftime("%Y%m%dT%H%M%S") + "-" + uuid.uuid4().hex[:4]
         run_dir = RUNS / f"{args.split}-{run_id}"
     if args.split == "test":
         check_test_split(run_dir, bool(args.resume), args.second_test_run)
 
-    cases = split_cases(args.split, args.repeats, args.bundle, args.limit)
+    if args.resume:
+        cases = resumed_cases(meta)
+    else:
+        cases = split_cases(args.split, args.repeats or 3, args.bundle, args.limit)
     settings, llm_settings = eval_settings(), LLMSettings()
     model = chat_model(llm_settings)
     tracing.configure(tracing.TracingSettings(langfuse_sample_rate=args.trace_rate))
@@ -378,7 +405,7 @@ def main() -> None:
             "model": model_name(model),
             "temperature": "provider default (not set)",
             "prompts": prompt_versions(),
-            "repeats": args.repeats,
+            "repeats": args.repeats or 3,
             "cases": [c.key for c in cases],
             "max_cost_usd": args.max_cost,
             "trace_rate": args.trace_rate,

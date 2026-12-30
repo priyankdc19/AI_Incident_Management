@@ -2,6 +2,15 @@
 
 **Current phase:** Phase 7 — Evaluation + Langfuse
 **Next task:** 7.2r Compare remediation and verification prompt v2 with v1 on validation (`PHASE_07_EVALUATION.md`).
+**7.2r in progress (2026-12-30):** built: an optional prompt version on the remediation and verification agents
+and `incidentpilot.evals.compare` (paired: only the remediation step reruns on each case's saved state).
+Running until the day's budget: the validation split with the current prompts (`evals/runs/validation-20261230T083206-1c4c`,
+38 of 44 finished, 1 `infra_error`, 5 not started, $0.423 spent; stopped at its cap). Go on after 00:00 UTC with
+`uv run python -m incidentpilot.evals.run --split validation --resume evals/runs/validation-20261230T083206-1c4c`
+(a resume now keeps the run's own cases). Then: the paired remediation run (about $0.10); for
+verification, a recovery definition from the saved live measurements (draft: the incident's alert no longer
+active and its signal back under threshold), blind cross-check, owner decision, then a paired re-judging of the
+19 live incidents.
 **Cost of evaluation:** one dev case is about $0.01 and 2.3 minutes, so a 3-repeat dev run (165 cases) is about
 $1.70 and 6 hours: two days under the $1.00/day budget (`--max-cost`, `--resume`).
 

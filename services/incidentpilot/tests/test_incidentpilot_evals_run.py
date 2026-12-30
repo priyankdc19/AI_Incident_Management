@@ -16,7 +16,7 @@ from incidentpilot import tracing
 from incidentpilot.agents.tools import McpTools
 from incidentpilot.evals import run as runner
 from incidentpilot.evals.labels import Label, Truth, load_labels
-from incidentpilot.evals.run import Case, Parts, RunRecord, run_cases, split_cases
+from incidentpilot.evals.run import Case, Parts, RunRecord, resumed_cases, run_cases, split_cases
 from incidentpilot.evals.score import score, score_run
 from incidentpilot.harness import approvals
 from incidentpilot.workflow.settings import WorkflowSettings
@@ -330,3 +330,9 @@ def test_severity_is_scored_against_the_approved_table(tmp_path: Path) -> None:
     wrong = _scored(_state("missing_index", None, triage={"severity": "sev3"}))
     assert right.severity_correct and not wrong.severity_correct
     assert not _scored(_state(None, None)).severity_correct
+
+
+def test_a_resume_keeps_the_cases_the_run_was_started_with() -> None:
+    cases = split_cases("validation", repeats=1, limit=3)
+    meta = {"split": "validation", "repeats": 1, "cases": [c.key for c in cases]}
+    assert resumed_cases(json.loads(json.dumps(meta))) == cases

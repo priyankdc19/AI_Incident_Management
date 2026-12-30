@@ -1,6 +1,6 @@
 # Phase 7 reading summary: evaluation and Langfuse (for Priyank)
 
-Current state (2026-12-30): **7.1, 7.1b, 7.2 and 7.2b done; next 7.2r (prompt v2 against v1 on validation).** Updated after every task.
+Current state (2026-12-30): **7.1, 7.1b, 7.2 and 7.2b done; 7.2r in progress (waiting for the budget reset).** Updated after every task.
 
 ## What Phase 7 is for
 Phases 5 and 6 made the agents work and made them safe. Phase 7 measures how well they work, with numbers you
@@ -97,6 +97,24 @@ severity misses are what we expected (triage sees only "API errors" and cannot k
 miss was a connection leak where the agent restarted the API because it could not name the flag. Five cases say
 little; the full dev run gives the baseline.
 
+## 7.2r Prompt v2 against v1 (in progress)
+In Phase 6 two prompts were changed to v2 "provisionally": remediation (it was too cautious) and verification (it
+judged recovery on the 10-minute maximum). The rule says a new version stays only if it is at least as good on the
+validation split.
+
+**A fair comparison: paired.** Instead of running the whole workflow twice (the investigation would differ each
+time and hide the prompt's effect), only the remediation step is rerun, with v1 and with v2, on each case's saved
+state: the same evidence and the same diagnosis. A sign test on the cases where only one version is right says
+whether a difference is more than chance. With 44 cases only a large difference will show.
+
+**Verification cannot be compared offline:** a replay ends at the alert, so it never shows recovery, and the
+verifier answers without the model. It will be compared on the 19 live incidents from Phase 6, whose
+measurements are saved, by re-judging them with each version. First we need the "right answer" for each: did the
+incident really recover at that moment? That definition goes to you, after the blind cross-check.
+
+**Today:** the validation split runs with the current prompts until the day's budget is used ($1.00); it resumes
+after the reset.
+
 ## Journey: what failed, why, and what we changed
 
 ### 2026-12-29: 7.1 tracing
@@ -163,3 +181,13 @@ Checks: `.\tasks.ps1 check` passes, 619 tests. All Phase 7 diagrams render.
 | 36 | Not failures, agent findings: severity 40%, one wrong fix | Triage sees only the alert; the agent could not name the leaking flag | Recorded; to work on when tuning on dev |
 
 Checks: `.\tasks.ps1 check` passes, 631 tests. All Phase 7 diagrams render.
+
+### 2026-12-30: 7.2r so far
+| # | What failed | Why | What we changed |
+|---|---|---|---|
+| 37 | mypy: the name `a` meant an answer in one loop and a version in another | Reused a short name | Renamed the loop variable |
+| 38 | The per-tool-call log lines were still there | I had quietened the wrong logger | Quietened `incidentpilot.agents.tools` too (takes effect from the next run) |
+| 39 | The validation run was stopped after 17 of 44 cases | The laptop ran critically low on memory (3 GB free of 15.5) and Claude Code stopped background work | Nothing was lost (each case is saved as it ends); resumed with `--resume` |
+| 40 | Reading the run file failed with `UnicodeDecodeError` | Windows reads files as cp1252 unless told UTF-8; my compare module had the same gap | UTF-8 named everywhere in the compare module |
+| 41 | Not a failure: a verification comparison needs "did it really recover?" | That fact is not in this database | Draft definition from the saved measurements, to cross-check and decide |
+| 42 | The first resume after the pause set out to do 132 runs instead of 44 | `--resume` used the default of 3 repeats instead of the run's own 1 | Stopped it before it saved any case; a resume now takes its cases from `meta.json` and refuses `--repeats`, `--limit`, `--bundle` |

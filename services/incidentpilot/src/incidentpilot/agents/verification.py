@@ -42,10 +42,13 @@ class VerificationAgent:
         wait_s: float = 0.0,
         poll_s: float = 30.0,
         sleep: Callable[[float], None] = time.sleep,
+        version: str = VERSION,
     ) -> None:
         self.model, self.tools = model, StepTools(tools, "verification", audit, policy)
         self.wait_s, self.poll_s, self.sleep = wait_s, poll_s, sleep
-        self.system = system_prompt("verification", VERSION, Judgement)
+        # `version`: another prompt version, for a paired comparison (7.2r)
+        self.version = version
+        self.system = system_prompt("verification", version, Judgement)
         if self.tools.mode == "live":
             self.tools.specs()
 
@@ -88,7 +91,13 @@ class VerificationAgent:
             ]
 
         answer = ask(
-            self.model, "verification", VERSION, self.system, "\n\n".join(parts), Judgement, check
+            self.model,
+            "verification",
+            self.version,
+            self.system,
+            "\n\n".join(parts),
+            Judgement,
+            check,
         )
         if answer.value is None:
             verification = Verification(
