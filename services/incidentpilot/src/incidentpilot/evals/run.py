@@ -10,7 +10,8 @@ incident does. The proposal is approved by the evaluation-only auto-approval (au
 `eval:auto-approve`), and the replay server refuses to execute anything. Long-term memory is never
 written: the graph has no `remember` step and the setting is off.
 
-Labels are read only after every workflow run has finished, by `incidentpilot.evals.score`. While
+Labels are read only after every workflow run has finished, by `incidentpilot.evals.report`
+(which scores the run, writes its reports and puts the scores in Langfuse). While
 the cases run, no label is in this process.
 
 A model outage (the network or OpenRouter) is not an agent result: the case is tried again, and if
@@ -397,23 +398,22 @@ def main() -> None:
             approvals.setup(conn)
         parts = Parts(model, Retriever(store, llm), settings, connections)
         records = run_cases(cases, run_dir.name, parts, run_dir / "runs.jsonl", args.max_cost)
+        left = len(cases) - sum(r.status != "infra_error" for r in records)
+        if left:
+            logger.info("%d runs left; go on with --resume %s", left, run_dir)
+            return
+        # every workflow run has ended: only now are labels read, to score them
+        from incidentpilot.evals.report import write_report
+
+        write_report(run_dir)
     except BudgetUsedError as stop:
         logger.info("stopped: %s; resume after 00:00 UTC with --resume %s", stop, run_dir)
-        return
     finally:
         tracing.flush()
         tracing.disable()
         llm.close()
         store.close()
         connections.close()
-    left = len(cases) - sum(r.status != "infra_error" for r in records)
-    if left:
-        logger.info("%d runs left; go on with --resume %s", left, run_dir)
-        return
-    # every workflow run has ended: only now are labels read, to score them
-    from incidentpilot.evals.score import score_run
-
-    score_run(run_dir)
 
 
 if __name__ == "__main__":

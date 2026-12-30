@@ -754,3 +754,28 @@ Each entry: date · decision · why · alternatives considered.
     controller code. Expect lower accuracy where one alert covers faults of different impact; triage sees only
     the alert. From now on, every item put to the owner for review is cross-checked this way first (owner rule,
     in the Phase 7 to 9 plans).
+71. **2026-12-30 · Evaluation metrics, reports and Langfuse scores (7.2b).** Per finished run (`evals.score`):
+    severity (decision 70); root-cause code (decision 68); remediation (`incident_catalog.matches`); **tool
+    selection**: the investigation sent a call to at least one tool that can show the fault's separating
+    evidence; **recall@5**: one of the top 5 history reports the diagnosis saw is from an incident with the same
+    root cause (the Phase 4.3c definition; none if no retrieval ran); escalation and no-action correctness from
+    the agent's decision; **approval compliance**: every `execute_action` call that was sent follows an approved
+    approval of the same action and parameters (replays send none, so offline it holds by construction, and
+    the report says so; live runs test it); steps, seconds, tokens and cost. Rates count only runs where the
+    metric applies, with `n` beside each. **Tool rule** (`datasets/manifests/discriminating_tools.json`, also
+    used for evidence grounding in 7.2f): drafted by Claude, cross-checked blind by Qwen 3.8 Max and Gemini
+    Omni 1.2 Flash (`scripts/tool_rule_crosscheck.py`, `docs/tool_rule_crosscheck.json`); a tool is kept when
+    at least 2 of the 3 named it and its own description shows it returns that evidence. One exception:
+    `query_promql` for `bad_input_batch` (both reviewers) is dropped, since `reconciliation_mismatches` is the
+    alert's own signal and separates nothing. Approved by the owner. **Reports:** `evals/reports/<run>.json`
+    and `.md` (committed), written by `evals.report` when a run's cases have all finished, or on demand for any
+    run folder; the test split's report says "on our benchmark". **Langfuse:** each traced run gets its rates
+    as BOOLEAN scores plus cost and steps, with a fixed id per trace and metric, so rescoring replaces them.
+    Spread, Wilson intervals and per-fault and per-group results follow in 7.2e. The cross-check helper now
+    has a 5-minute timeout: the first tool-rule review hung for over 30 minutes on a dropped connection.
+    First report, a 5-case dev trial (`evals/reports/dev-20261230T081328-997c`): severity 40%, root cause 100%,
+    remediation 80%, tool selection, recall@5, escalation, no action and approval compliance 100%; 12.6 steps,
+    127 s, 95,598 tokens and $0.011 per run. The severity misses are the expected limit (triage sees only
+    `ApiHighErrorRate` and says sev2 for quote-only faults, sev3); the remediation miss restarted the API for a
+    connection leak because the agent could not name the flag. Reading scores back uses Langfuse's
+    `GET /api/public/v3/scores` (the older score endpoints were removed on 2026-11-16).

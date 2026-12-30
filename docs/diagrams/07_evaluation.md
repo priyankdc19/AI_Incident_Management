@@ -25,7 +25,8 @@ flowchart TD
 
 ## 1. The offline evaluation runner (7.2)
 
-Built (decision 69): the runner, replay, the auto-approval, the guards and the core scores. Dashed: 7.2b and later.
+Built (decisions 69 to 71): the runner, replay, the auto-approval, the guards, every metric, the reports and the
+Langfuse scores. Dashed: 7.2e and later.
 
 ```mermaid
 flowchart TD
@@ -42,15 +43,15 @@ flowchart TD
     REC --> ALL{"every case<br/>finished?"}
     ALL -- yes --> SCORE["score: labels read only now"]
     LAB[("hidden labels")] --> SCORE
-    SCORE --> CORE["scores.jsonl: severity (owner-approved table),<br/>root cause code, remediation (catalog match),<br/>escalation, no action"]
-    CORE -.-> MET["7.2b: tool selection, recall@5,<br/>approval compliance, steps, latency, cost;<br/>reports and Langfuse scores"]
+    SCORE --> CORE["scores.jsonl per run: severity, root cause,<br/>remediation, tool selection (approved rule),<br/>recall@5, escalation, no action,<br/>approval compliance, steps, time, tokens, cost"]
+    CORE --> MET["evals/reports: run.json and run.md;<br/>scores on traced runs in Langfuse"]
     MET -.-> CI["7.2e: mean, spread, Wilson intervals,<br/>per fault and group, held-out apart"]
     WF --> LF["Langfuse: sampled by trace id<br/>(--trace-rate, default 10%)"]
 
     classDef boundary fill:#fde2e2,stroke:#c0392b,color:#000
     classDef planned fill:#eeeeee,stroke:#888,stroke-dasharray: 5 5,color:#000
     class LAB boundary
-    class MET,CI planned
+    class CI planned
 ```
 
 ## 2. What the agent is compared against

@@ -46,3 +46,22 @@ def test_every_fault_has_one_approved_severity() -> None:
     assert table["approved_by"] == "owner"
     assert set(table["severity"]) == {fault.value for fault in FaultType}
     assert set(table["severity"].values()) <= {"sev1", "sev2", "sev3", "sev4"}
+
+
+def test_every_fault_has_approved_discriminating_tools_that_exist() -> None:
+    table = json.loads((ROOT / "datasets" / "manifests" / "discriminating_tools.json").read_text())
+    assert table["approved_by"] == "owner"
+    assert set(table["tools"]) == {fault.value for fault in FaultType}
+    read_only = {
+        "get_service_metrics",
+        "query_promql",
+        "get_active_alerts",
+        "get_endpoint_breakdown",
+        "get_dependency_health",
+        "search_logs",
+        "get_error_patterns",
+        "get_recent_changes",
+        "get_service_config",
+        "get_db_activity",
+    }
+    assert all(tools and set(tools) <= read_only for tools in table["tools"].values())

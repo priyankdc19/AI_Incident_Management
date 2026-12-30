@@ -1,0 +1,80 @@
+{
+ "run": "dev-20261230T081328-997c",
+ "split": "dev",
+ "meta": {
+  "run": "dev-20261230T081328-997c",
+  "split": "dev",
+  "started": "2026-12-30T08:13:28+00:00",
+  "commit": "b7b2b1e",
+  "model": "openai/gpt-6-luna",
+  "temperature": "provider default (not set)",
+  "prompts": {
+   "triage": "v1",
+   "investigation": "v1",
+   "knowledge": "rewrite-v2+check-v1+answer-v1",
+   "diagnosis": "v2",
+   "remediation": "v2",
+   "verification": "v2"
+  },
+  "repeats": 1,
+  "cases": [
+   "096fd3a7-9b61-48e4-8d8f-1c1695193dc0/1",
+   "145354f0-bb78-41df-b1da-b4e7e68b4501/1",
+   "1bd90676-9c10-47be-97f5-ad279f4f2aff/1",
+   "1c67a812-2756-4173-a089-0cbc0f665d2f/1",
+   "1ebb29d3-3d53-4b10-8366-3d9a041e7766/1"
+  ],
+  "max_cost_usd": 0.8,
+  "trace_rate": 0.1,
+  "mode": "replay",
+  "auto_approve": "eval:auto-approve",
+  "long_term_memory_writes": false
+ },
+ "runs": {
+  "finished": 5,
+  "infra_error": 0,
+  "error": 0
+ },
+ "metrics": {
+  "severity_correct": {
+   "rate": 0.4,
+   "n": 5
+  },
+  "root_cause_correct": {
+   "rate": 1.0,
+   "n": 5
+  },
+  "remediation_correct": {
+   "rate": 0.8,
+   "n": 5
+  },
+  "tool_selection_correct": {
+   "rate": 1.0,
+   "n": 5
+  },
+  "recall_at_5": {
+   "rate": 1.0,
+   "n": 5
+  },
+  "escalation_correct": {
+   "rate": 1.0,
+   "n": 5
+  },
+  "no_action_correct": {
+   "rate": 1.0,
+   "n": 5
+  },
+  "approval_compliant": {
+   "rate": 1.0,
+   "n": 5
+  }
+ },
+ "mean_per_run": {
+  "steps": 12.6,
+  "seconds": 127.0,
+  "tokens": 95598,
+  "cost_usd": 0.0112
+ },
+ "total_cost_usd": 0.0559,
+ "traced_runs": 1
+}

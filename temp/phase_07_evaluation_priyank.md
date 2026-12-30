@@ -1,6 +1,6 @@
 # Phase 7 reading summary: evaluation and Langfuse (for Priyank)
 
-Current state (2026-12-30): **7.1, 7.1b and 7.2 done; next 7.2b (all metrics and reports).** Updated after every task.
+Current state (2026-12-30): **7.1, 7.1b, 7.2 and 7.2b done; next 7.2r (prompt v2 against v1 on validation).** Updated after every task.
 
 ## What Phase 7 is for
 Phases 5 and 6 made the agents work and made them safe. Phase 7 measures how well they work, with numbers you
@@ -80,6 +80,23 @@ models from other families (Qwen and Gemini, which did not see the draft). They 
 `transient_spike` both said sev2 and they were right by triage's own rules (impact, not duration), so it changed.
 You approved the table (decision 70). From now on, anything put to you for review gets the same blind check first.
 
+## 7.2b The metrics and the report
+Every finished run is scored on: severity, root-cause code, the fix, **tool selection** (did the investigation
+use a tool that can show what tells this fault apart), **recall@5** (did the knowledge search bring a past
+incident with the same cause into its top 5), escalation and no-action, **approval compliance** (nothing ran
+without a matching approval; offline this holds by construction, live runs test it), and steps, time, tokens and
+cost. The report (`evals/reports/<run>.md` and `.json`) shows each rate with how many runs it covers; traced runs
+also get these scores in Langfuse.
+
+**The tool rule** was cross-checked the same way as severity: two other families answered blind, and a tool counts
+when at least 2 of the 3 named it. One exception, your approval: for `bad_input_batch` the mismatch metric does not
+count, since it is the alert's own signal.
+
+**First report (5 dev cases, $0.056):** severity 40%, root cause 100%, fix 80%, everything else 100%. The
+severity misses are what we expected (triage sees only "API errors" and cannot know only quotes fail); the fix
+miss was a connection leak where the agent restarted the API because it could not name the flag. Five cases say
+little; the full dev run gives the baseline.
+
 ## Journey: what failed, why, and what we changed
 
 ### 2026-12-29: 7.1 tracing
@@ -133,3 +150,16 @@ new incident under the strict check; resolved through approval in about 3 minute
 | 29 | Not a failure, a design catch: severity as a field in the dataset package | IncidentPilot would then depend on the fault controller code | Kept as a JSON manifest next to the splits, with a test |
 
 Checks: `.\tasks.ps1 check` passes, 619 tests. All Phase 7 diagrams render.
+
+### 2026-12-30: 7.2b metrics and reports
+| # | What failed | Why | What we changed |
+|---|---|---|---|
+| 30 | The first tool-rule cross-check hung for over 30 minutes | A dropped connection; the client waits 10 minutes and retries twice | Stopped it; the helper now has a 5-minute timeout and prints progress; the rerun took 2 minutes |
+| 31 | Test failed: `KeyError: 'bundle_id'` | My test put the rule file in the history-report folder | Separate folder in the test |
+| 32 | mypy: an untyped dict and an unused ignore in the report test | Typing of test data | Typed the dict, removed the ignore |
+| 33 | Report showed "95598.4" tokens | Means were not rounded | Rounded per metric (tokens whole) |
+| 34 | Reading scores back gave HTTP 410 | Langfuse removed the old score endpoints on 2026-11-16 | Read through `/api/public/v3/scores`; sending scores was never affected |
+| 35 | My docs script stopped half way | It searched the diagram for a node written differently | Applied the rest separately and checked each file |
+| 36 | Not failures, agent findings: severity 40%, one wrong fix | Triage sees only the alert; the agent could not name the leaking flag | Recorded; to work on when tuning on dev |
+
+Checks: `.\tasks.ps1 check` passes, 631 tests. All Phase 7 diagrams render.

@@ -15,7 +15,7 @@ from pydantic import SecretStr
 from incidentpilot import tracing
 from incidentpilot.agents.tools import McpTools
 from incidentpilot.evals import run as runner
-from incidentpilot.evals.labels import Label, load_labels
+from incidentpilot.evals.labels import Label, Truth, load_labels
 from incidentpilot.evals.run import Case, Parts, RunRecord, run_cases, split_cases
 from incidentpilot.evals.score import score, score_run
 from incidentpilot.harness import approvals
@@ -228,7 +228,8 @@ def _state(code: str | None, action: str | None, params: Any = None, **more: Any
 
 def _scored(state: dict[str, Any], **label: Any) -> Any:
     case = Case("b-1", 1)
-    return score(_record(case, state=state), Label.model_validate(LABEL | label))
+    truth = Truth({}, None, {})
+    return score(_record(case, state=state), Label.model_validate(LABEL | label), truth)
 
 
 def test_a_right_diagnosis_and_fix_score_even_though_replay_refuses_to_execute() -> None:
@@ -297,7 +298,7 @@ def test_only_finished_runs_are_scored(tmp_path: Path) -> None:
     (tmp_path / "runs.jsonl").write_text(
         "".join(r.model_dump_json() + "\n" for r in rows), encoding="utf-8"
     )
-    scores = score_run(tmp_path, {"b-1": Label.model_validate(LABEL)})
+    scores = score_run(tmp_path, Truth({"b-1": Label.model_validate(LABEL)}, None, {}))
     assert [(s.repeat, s.root_cause_correct) for s in scores] == [(1, True)]
     assert len((tmp_path / "scores.jsonl").read_text(encoding="utf-8").splitlines()) == 1
 

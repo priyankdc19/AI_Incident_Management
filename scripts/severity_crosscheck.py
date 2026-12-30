@@ -8,17 +8,12 @@ mechanism, variants and alert from docs/FAULTS.md. It does not see the draft. An
 docs/severity_crosscheck.json for the owner, who decides the values (decision 70).
 """
 
-import json
 import re
 from pathlib import Path
-from typing import Any
 
-from openai import OpenAI
-
-from incidentpilot.llm import LLMSettings
+from crosscheck import review
 
 ROOT = Path(__file__).resolve().parents[1]
-REVIEWERS = ("qwen/qwen3.8-max-0902", "google/gemini-omni-1.2-flash")
 OUT = ROOT / "docs" / "severity_crosscheck.json"
 
 PROMPT = """You assign the expected severity of incidents on a small financial platform: a web API
@@ -54,29 +49,7 @@ def faults() -> str:
 
 
 def main() -> None:
-    settings = LLMSettings()
-    client = OpenAI(
-        base_url=settings.openrouter_base_url,
-        api_key=settings.openrouter_api_key.get_secret_value(),
-    )
-    prompt = PROMPT.format(definitions=definitions(), faults=faults())
-    results: dict[str, Any] = {"prompt": prompt, "reviewers": {}}
-    for model in REVIEWERS:
-        reply = client.chat.completions.create(
-            model=model,
-            messages=[{"role": "user", "content": prompt}],
-            temperature=0,
-            response_format={"type": "json_object"},
-            extra_body={"usage": {"include": True}},
-        )
-        text = reply.choices[0].message.content or "{}"
-        usage = reply.usage.model_dump() if reply.usage else {}
-        results["reviewers"][model] = {
-            "answer": json.loads(text[text.find("{") : text.rfind("}") + 1]),
-            "cost_usd": usage.get("cost", 0.0),
-        }
-        print(model, "done", usage.get("cost"))
-    OUT.write_text(json.dumps(results, indent=1), encoding="utf-8")
+    review(PROMPT.format(definitions=definitions(), faults=faults()), OUT)
 
 
 if __name__ == "__main__":

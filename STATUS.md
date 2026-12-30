@@ -1,7 +1,7 @@
 # STATUS — IncidentPilot AI
 
 **Current phase:** Phase 7 — Evaluation + Langfuse
-**Next task:** 7.2b All metrics, JSON + Markdown reports, scores in Langfuse (`PHASE_07_EVALUATION.md`).
+**Next task:** 7.2r Compare remediation and verification prompt v2 with v1 on validation (`PHASE_07_EVALUATION.md`).
 **Cost of evaluation:** one dev case is about $0.01 and 2.3 minutes, so a 3-repeat dev run (165 cases) is about
 $1.70 and 6 hours: two days under the $1.00/day budget (`--max-cost`, `--resume`).
 
@@ -96,3 +96,4 @@ Estimates for Phases 2–9 were revised on 2026-12-18 (see log); the phase files
 - 2026-12-30 — `GET /incidents/{id}` no longer fails on a state saved by an older version: it checks the state strictly and returns the row with `state_note` (decision 68); the approval request shows the root-cause code; tests clear any Langfuse keys from the environment.
 - 2026-12-30 — 7.2 done: offline evaluation runner `incidentpilot.evals.run` (decision 69): replay MCP servers per bundle, eval auto-approval, no memory writes, labels read only after all cases finish, model outages retried and never scored, cost cap and resume, test split logged and guarded, traces sampled by trace id. Basic scores (root cause, remediation, escalation, no action). One dev case: 137 s, $0.0102, right cause and fix.
 - 2026-12-30 — Expected severity per fault approved by the owner after a blind cross-check by Qwen 3.8 Max and Gemini Omni 1.2 Flash (10 of 12 agreed; `transient_spike` changed to sev2), in `datasets/manifests/expected_severity.json`; severity accuracy now scored (decision 70). Owner rule: every review item is cross-checked by two other model families first (Phase 7 to 9 plans).
+- 2026-12-30 — 7.2b done: every metric per run (severity, root cause, remediation, tool selection with the owner-approved rule after a blind cross-check, recall@5, escalation, no action, approval compliance, steps, time, tokens, cost), JSON and Markdown reports in `evals/reports/`, scores on traced runs in Langfuse (decision 71). 5-case dev trial: severity 40%, root cause 100%, remediation 80%, others 100%, $0.011 per run.

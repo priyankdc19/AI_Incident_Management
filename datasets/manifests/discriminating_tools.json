@@ -1,0 +1,19 @@
+{
+ "about": "Tools whose answer can show each fault's separating evidence (docs/FAULTS.md), for tool-selection accuracy and evidence grounding (decision 71). Drafted by Claude, cross-checked blind by Qwen 3.8 Max and Gemini Omni 1.2 Flash (docs/tool_rule_crosscheck.json); a tool is kept when at least 2 of the 3 named it, except reconciliation_mismatches via query_promql for bad_input_batch (it is the alert's own signal). Approved by the owner on 2026-12-30.",
+ "approved_by": "owner",
+ "approved_on": "2026-12-30",
+ "tools": {
+  "api_down": ["get_service_metrics", "query_promql"],
+  "api_concurrency_limit_too_low": ["get_service_config", "get_service_metrics", "query_promql"],
+  "db_connection_leak": ["get_db_activity", "get_service_metrics", "query_promql"],
+  "missing_index": ["get_db_activity"],
+  "lock_contention": ["get_db_activity"],
+  "fx_provider_slow": ["get_dependency_health", "query_promql"],
+  "fx_provider_errors": ["get_dependency_health"],
+  "bad_feature_flag": ["search_logs", "get_error_patterns"],
+  "worker_bad_config": ["get_error_patterns", "search_logs"],
+  "worker_paused": ["get_service_config", "get_service_metrics", "query_promql"],
+  "bad_input_batch": ["search_logs"],
+  "transient_spike": ["query_promql"]
+ }
+}

@@ -193,3 +193,18 @@ def generation(name: str, messages: Sequence[BaseMessage]) -> Iterator[Generatio
         name=name, as_type="generation", input=sent
     ) as opened:
         yield Generation(opened)
+
+
+def score(trace: str, name: str, value: bool | float, comment: str = "") -> None:
+    """An evaluation score on a trace. The id is fixed per trace and name, so scoring a run
+    again replaces its scores instead of adding more."""
+    if _client is None:
+        return
+    _client.create_score(
+        name=name,
+        value=float(value),
+        trace_id=trace,
+        score_id=f"{trace}-{name}",
+        data_type="BOOLEAN" if isinstance(value, bool) else "NUMERIC",
+        comment=comment or None,
+    )

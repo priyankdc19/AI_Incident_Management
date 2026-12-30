@@ -95,7 +95,7 @@
 - [x] 7.1 Langfuse traces per incident (agents, LLM, MCP, retrieval, tokens, cost)
 - [x] 7.1b Trace id stored on the incident record
 - [x] 7.2 Offline eval runner for dev / validation / test
-- [ ] 7.2b All metrics computed; JSON + Markdown reports; scores in Langfuse
+- [x] 7.2b All metrics computed; JSON + Markdown reports; scores in Langfuse
 - [ ] 7.2r Compare the provisional prompt v2 of remediation and of verification with their v1 on validation (decisions 64, 65); keep each v2 only if it is at least as good, else return to v1 and re-check the Phase 6 live results
 - [ ] 7.2c Approval compliance = 100%
 - [ ] 7.2s Live `transient_spike` run ends `closed_no_action` (`scripts/phase6_live_runs.py transient_spike`), with the prompts chosen in 7.2r (decision 66)
